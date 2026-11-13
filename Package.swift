@@ -3,6 +3,9 @@ import PackageDescription
 
 let package = Package(
     name: "RAVEEngine",
+    // Strings a target puts on screen itself (RAVESleeve's presets) live in
+    // that target's String Catalog; apps localise the labels they pass in.
+    defaultLocalization: "en",
     // visionOS is the product focus. macOS is declared for two reasons: the
     // pure sensing/binding logic is deliberately framework-free so `swift test`
     // can run it on the host, and the Engine's stated future is a Mac port.
@@ -79,7 +82,7 @@ let package = Package(
         // docked panels. Foundation + simd, host-tested; it draws nothing.
         // RAVEPanel (RealityKit) and RAVEHolo (Metal) are its two renderers,
         // so the rules exist once for both kinds of host.
-        .target(name: "RAVESleeve", dependencies: ["RAVEInput"]),
+        .target(name: "RAVESleeve", dependencies: ["RAVEInput"], resources: [.process("Resources")]),
         .testTarget(name: "RAVESleeveTests", dependencies: ["RAVESleeve", "RAVEModuleBus"]),
         // Several apps sharing one immersive space as modules of one process
         // (Nexus), since visionOS shows only the space-owning app's windows.

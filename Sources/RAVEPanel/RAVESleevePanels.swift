@@ -508,7 +508,7 @@ public struct RAVESleeveRadialWheel: View {
             .gesture(DragGesture(minimumDistance: 0)
                 .onChanged { _ in model.press([]) }
                 .onEnded { _ in model.release() })
-            .accessibilityLabel("Close")
+            .accessibilityLabel(RAVESleeveStrings.close)
         }
         .frame(width: side, height: side)
     }

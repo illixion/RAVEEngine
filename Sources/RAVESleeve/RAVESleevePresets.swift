@@ -3,6 +3,8 @@
 
  A page here is a starting point an app adds to its own layout: the ids and
  actions are fixed so the glue is the same everywhere, the look is each app's.
+ Its labels are localised (`RAVESleeveStrings`), in the language current when
+ the page is built.
  */
 
 import Foundation
@@ -50,24 +52,24 @@ public enum RAVESleevePresets {
         var page = transport(id: id, skipSeconds: skipSeconds)
         if volume {
             page.rows.append([RAVESleeveTile(MediaTile.volume, .slider(RAVESleeveAction(MediaAction.volume)),
-                                             label: "Volume", span: 4)])
+                                             label: RAVESleeveStrings.volume, span: 4)])
         }
         return page
     }
 
     private static func transport(id: String, skipSeconds: Int) -> RAVESleevePage {
-        RAVESleevePage(id, title: "Now Playing", rows: [
+        RAVESleevePage(id, title: RAVESleeveStrings.nowPlaying, rows: [
             [RAVESleeveTile(MediaTile.title, .label, span: 4)],
             [RAVESleeveTile(MediaTile.progress, .slider(RAVESleeveAction(MediaAction.seek)), span: 4)],
             [
                 RAVESleeveTile(MediaTile.back, .button(RAVESleeveAction(MediaAction.skip, argument: "-\(skipSeconds)")),
-                               label: "Back \(skipSeconds) s", icon: "gobackward.\(skipSeconds)"),
+                               label: RAVESleeveStrings.back(seconds: skipSeconds), icon: "gobackward.\(skipSeconds)"),
                 RAVESleeveTile(MediaTile.playPause, .toggle(RAVESleeveAction(MediaAction.play)),
-                               label: "Play", icon: "playpause.fill", role: .primary),
+                               label: RAVESleeveStrings.play, icon: "playpause.fill", role: .primary),
                 RAVESleeveTile(MediaTile.forward, .button(RAVESleeveAction(MediaAction.skip, argument: "\(skipSeconds)")),
-                               label: "Forward \(skipSeconds) s", icon: "goforward.\(skipSeconds)"),
+                               label: RAVESleeveStrings.forward(seconds: skipSeconds), icon: "goforward.\(skipSeconds)"),
                 RAVESleeveTile(MediaTile.next, .button(RAVESleeveAction(MediaAction.next)),
-                               label: "Next", icon: "forward.end.fill"),
+                               label: RAVESleeveStrings.next, icon: "forward.end.fill"),
             ],
         ])
     }

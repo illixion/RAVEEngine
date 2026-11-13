@@ -237,6 +237,16 @@ defaults in `RAVESleeve.Tuning` and `RAVESleeveMetrics` are still estimates):
   Gaze and pinch presses register reliably; finger presses register but were few in the
   one session counted, so direct touch still wants a proper trial.
 
+**Words.** Tile labels are plain `String`s in a Codable layout: an app passes its own, already
+localised, and a user-made deck is the user's words. The few the packages supply (the presets'
+labels and page title, the radial menu's "Close" in RAVEPanel's default drawing) are
+`RAVESleeveStrings`, looked up in RAVESleeve's String Catalog
+(`Sources/RAVESleeve/Resources/Localizable.xcstrings`, `defaultLocalization: "en"`). English only
+so far; a language shows only once the app's main bundle declares it too. Source-language
+entries carry explicit `en` values: without them `swift build` compiled no `en.lproj` and the
+lookup fell through (`RAVESleeveStringsTests` checks the bundle). A preset takes the language
+current when it is built; a layout saved as JSON keeps the words it was saved with.
+
 Hand tracking exists only inside an immersive space, so a windowed app wears a sleeve only as a
 module of a shared space (Nexus).
 

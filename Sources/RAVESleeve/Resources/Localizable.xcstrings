@@ -1,0 +1,83 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "Back %lld s" : {
+      "comment" : "Sleeve media remote: skip back; the number is seconds",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Back %lld s"
+          }
+        }
+      }
+    },
+    "Close" : {
+      "comment" : "Sleeve radial menu: the centre, which closes it",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Close"
+          }
+        }
+      }
+    },
+    "Forward %lld s" : {
+      "comment" : "Sleeve media remote: skip forward; the number is seconds",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Forward %lld s"
+          }
+        }
+      }
+    },
+    "Next" : {
+      "comment" : "Sleeve media remote: skip to the next item",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Next"
+          }
+        }
+      }
+    },
+    "Now Playing" : {
+      "comment" : "Sleeve media remote: page title",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Now Playing"
+          }
+        }
+      }
+    },
+    "Play" : {
+      "comment" : "Sleeve media remote: the play/pause toggle",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Play"
+          }
+        }
+      }
+    },
+    "Volume" : {
+      "comment" : "Sleeve media remote: volume slider",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Volume"
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}
