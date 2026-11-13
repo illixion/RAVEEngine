@@ -2,7 +2,7 @@ import Foundation
 
 /// Rest-pose sanity checks.
 ///
-/// This exists because of a finding from the Synth spike: the retargeter can
+/// This exists because of a finding from the digitigrade-avatar spike: the retargeter can
 /// be working perfectly and the character still looks wrong, because the bind
 /// pose exported from the source file is itself wrong. That failure is upstream
 /// of everything and no `jointOffsets` value hides it, so the importer names it

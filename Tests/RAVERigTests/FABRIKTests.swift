@@ -8,7 +8,7 @@ import simd
 /// does not depend on history, and the chain cannot drift sideways.
 @Suite struct FABRIKTests {
 
-    /// A digitigrade leg, roughly Synth-shaped: thigh, shin, hock, toe.
+    /// A digitigrade leg, roughly a VRChat avatar's: thigh, shin, hock, toe.
     private var leg: [SIMD3<Float>] {
         [SIMD3(0, 0.90, 0), SIMD3(0, 0.55, 0.05), SIMD3(0, 0.28, -0.08), SIMD3(0, 0.04, 0.06)]
     }

@@ -6,9 +6,9 @@ import simd
 /// One part of a character's body that should jiggle, as the character asks
 /// for it: which joint, how it moves, and how it feels.
 ///
-/// Nothing jiggles unless a character asks. Which joints carry flesh, hair or
-/// a strap is a fact about one model, not something a rig reveals: a bone
-/// called `breast_L` may be a deform bone, a helper or a control, and a soft
+/// Nothing jiggles unless a character asks. Which joints carry a tail, an
+/// ear, hair, a pouch or a strap is a fact about one model, not something a rig reveals: a bone
+/// called `ear_L` may be a deform bone, a helper or a control, and a soft
 /// part may be weighted to a bone with no telling name at all. So the
 /// character's own data names its joints, and this type says what to do with
 /// each.
@@ -27,23 +27,23 @@ public struct JiggleSpec: Sendable, Equatable {
 
     public enum Motion: String, Sendable, Codable, CaseIterable {
         /// The joint swings about its own head: the far end lags, overshoots
-        /// and settles. A breast, an ear, a strand of hair, a tail. Needs a
+        /// and settles. An ear, a strand of hair, a tail, a dangling charm. Needs a
         /// far end: a child joint, or `tip`.
         case swing
         /// The joint itself lags behind where the animation puts it and
-        /// springs back, without turning. Flesh with no direction of its own
-        /// to swing along: a buttock, a belly, a cheek. Works on a leaf
+        /// springs back, without turning. A soft part with no direction of its own
+        /// to swing along: a belly, a cheek, a pouch. Works on a leaf
         /// joint.
         case spring
     }
 
     /// The joint that moves. Matched against the skeleton's joint names by
     /// their last path component: exactly, else as a unique suffix, so
-    /// `Breast_L` still finds `PCP_Breast_L` in a prefixed release.
+    /// `Ear_L` still finds `XYZ_Ear_L` in a prefixed release.
     public var joint: String
     /// Joints that copy this one's motion rather than being simulated on
-    /// their own: a second bone weighted to the same flesh. A model whose
-    /// breast is split across two parallel bones tears at the seam if only
+    /// their own: a second bone weighted to the same soft part. A model whose
+    /// part is split across two parallel bones tears at the seam if only
     /// one of them moves.
     public var linked: [String]
     public var motion: Motion
@@ -58,7 +58,7 @@ public struct JiggleSpec: Sendable, Equatable {
     public var damping: Float
     /// How much of gravity the moving end feels. The rest pose is usually
     /// already modelled hanging, so this is the extra sag when the body
-    /// tips or the part is flung upward, and is small for flesh.
+    /// tips or the part is flung upward, and is small for a soft part.
     public var gravity: Float
     /// Swing only: the most the joint may turn away from where the
     /// animation points it, degrees.
@@ -106,21 +106,22 @@ public struct JiggleSpec: Sendable, Equatable {
 
     // MARK: Presets
 
-    /// A breast: a soft swing, bouncing about twice a second and settling
-    /// in two or three.
-    public static func breast(_ joint: String, linked: [String] = []) -> JiggleSpec {
+    /// A soft part that swings: bouncing about twice a second and settling
+    /// in two or three. A pouch, a hanging ornament, a floppy ear tip.
+    public static func softSwing(_ joint: String, linked: [String] = []) -> JiggleSpec {
         JiggleSpec(.swing, joint: joint, linked: linked, frequency: 2.2, damping: 0.2, gravity: 0.15,
                    maxAngle: 20, radius: 0.05)
     }
 
-    /// A buttock: a spring that lags a couple of centimetres at most.
-    public static func butt(_ joint: String, linked: [String] = []) -> JiggleSpec {
+    /// A soft part with no direction to swing along: a spring that lags a
+    /// couple of centimetres at most. A cheek, a paw pad, padding.
+    public static func softSpring(_ joint: String, linked: [String] = []) -> JiggleSpec {
         JiggleSpec(.spring, joint: joint, linked: linked, frequency: 2.8, damping: 0.25, gravity: 0.1,
                    maxOffset: 0.02, radius: 0.06)
     }
 
-    /// A belly: a slower, better damped spring.
-    public static func belly(_ joint: String, linked: [String] = []) -> JiggleSpec {
+    /// A heavier soft part: a slower, better damped spring. A belly.
+    public static func heavySpring(_ joint: String, linked: [String] = []) -> JiggleSpec {
         JiggleSpec(.spring, joint: joint, linked: linked, frequency: 2.2, damping: 0.3, gravity: 0.1,
                    maxOffset: 0.02, radius: 0.08)
     }

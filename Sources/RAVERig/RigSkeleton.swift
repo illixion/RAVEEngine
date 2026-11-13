@@ -28,7 +28,7 @@ public struct RigSkeleton: Codable, Sendable, Equatable {
         /// the first child, and leaves it nil for childless leaves.
         public var restTail: SIMD3<Float>?
         /// How many mesh vertices this joint actually moves. The single most
-        /// useful signal for telling a limb from an ornament — Synth's unused
+        /// useful signal for telling a limb from an ornament — a digitigrade avatar's unused
         /// plantigrade leg chain is a full-length leg carrying no weight.
         public var weightedVertices: Int
 

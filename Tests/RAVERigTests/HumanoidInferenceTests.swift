@@ -93,7 +93,7 @@ private struct RigBuilder {
 }
 
 @Test func dropsAnUnweightedDuplicateLegChain() throws {
-    // Synth ships a complete second, plantigrade leg chain that no vertex
+    // A digitigrade avatar can ship a complete second, plantigrade leg chain that no vertex
     // references. It is the same length and the same shape as the real legs,
     // so only the skin weight tells them apart.
     var b = RigBuilder.biped()
@@ -144,7 +144,7 @@ private struct RigBuilder {
 }
 
 @Test func limbEndsWhereDigitsFanOutEvenWhenUneven() throws {
-    // Synth's pinky toe has three bones to the other toes' two, so a
+    // A digitigrade avatar's pinky toe has three bones to the other toes' two, so a
     // "children reach the same distance" test alone walks down the long digit
     // and reports it as part of the leg.
     var b = RigBuilder.biped()
@@ -241,7 +241,7 @@ private struct RigBuilder {
     #expect(report.findings.contains { $0.message.contains("centimetres") })
 }
 
-// MARK: - Rigify-style rigs (Mal0)
+// MARK: - Rigify-style rigs
 
 /// A Rigify DEF skeleton in miniature: every limb bone split in two
 /// (`upperarm` + `upperarm001`, exactly colinear, equal halves), a two-joint

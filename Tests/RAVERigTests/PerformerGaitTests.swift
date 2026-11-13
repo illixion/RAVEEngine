@@ -421,7 +421,7 @@ struct PerformerRigLegTests {
     }
 
     @Test func toesFoundWhereTheyBend() {
-        // The Synth's foot: a hub on the ankle every toe hangs off, two toes
+        // A digitigrade avatar's foot: a hub on the ankle every toe hangs off, two toes
         // forward from it and a claw reaching back along the floor.
         var skeleton = PerformerRigTests.skeleton()
         func j(_ x: Float, _ y: Float, _ z: Float) -> JointPose { JointPose(translation: SIMD3(x, y, z)) }

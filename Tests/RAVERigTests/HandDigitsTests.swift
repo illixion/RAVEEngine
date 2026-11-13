@@ -108,7 +108,7 @@ private func names(_ chain: [Int]?, _ rig: RigSkeleton) -> [String] {
 }
 
 @Test func movesTheKnuckleOffAMetacarpal() throws {
-    // Synth's fingers start with a bone inside the palm: the root sits near
+    // A digitigrade avatar's fingers start with a bone inside the palm: the root sits near
     // the wrist and the first segment runs to the knuckle. The matcher pairs
     // roots, so without a shift the source's knuckle bend lands mid-palm.
     let source = rig(fingers: 4, joints: 4, marker: true)

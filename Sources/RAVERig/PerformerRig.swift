@@ -493,7 +493,7 @@ public struct PerformerRig: Sendable {
                       let solved = solver.chain(Array(chain.prefix(3))) else { return nil }
                 // The toes bend where each forward one starts: its first joint
                 // a fair way toward the tips. Not simply the next joint down,
-                // which on some rigs (the Synth's `Digi_Toes`) sits on the
+                // which on some rigs (a digitigrade avatar's `Digi_Toes`) sits on the
                 // ankle with every toe hanging off it, a rear claw included.
                 let ankle = chain[2]
                 let foot = subtree(ankle).dropFirst()
@@ -532,7 +532,7 @@ public struct PerformerRig: Sendable {
         // its toes with no heel to strike with.
         if found.count == 2, let hips {
             // The heel is whatever of the foot reaches back from the ankle
-            // (the Synth's rear claw), or a third of the way to the ball when
+            // (a digitigrade avatar's rear claw), or a third of the way to the ball when
             // nothing does.
             var ankleHeight: Float = 0, ball: Float = 0, heel: Float = 0, sole: Float = 0
             for leg in found {
@@ -558,7 +558,7 @@ public struct PerformerRig: Sendable {
         }
 
         // A finger whose first joint is much nearer the wrist than its
-        // second starts with a metacarpal: VRChat rigs such as the Synth carry
+        // second starts with a metacarpal: VRChat rigs such as a digitigrade avatar carry
         // one (`Index_Base`, 5 cm from the wrist, then `Index_1` at the
         // knuckle 13 cm out); Mixamo's start at the knuckle. Matched from the
         // tip without knowing that, every joint took the bone one further
@@ -597,7 +597,7 @@ public struct PerformerRig: Sendable {
 
         // Which way about the avatar's lateral axis lowers the chin. The chin
         // is in front of the hinge on any humanoid, so that is the direction
-        // used, not the jaw's children: the Synth's first child is a tongue
+        // used, not the jaw's children: one avatar's first child is a tongue
         // root behind and below the hinge, and lowering that raised the chin.
         var sign: Float = 1
         if skeleton.jaw != nil {
@@ -683,8 +683,8 @@ public struct PerformerRig: Sendable {
     /// joint that carries each, from the host's mesh. Only the torso's are
     /// kept, which is everything but the limbs and the head: the arms answer
     /// to the hands, the legs to the feet, and the neck and head an own body
-    /// hides. Chest skin can hang off joints beside the spine (the Synth's
-    /// ribs), so the torso is what is left rather than a list. `radius` is in
+    /// hides. Chest skin can hang off joints beside the spine (a digitigrade
+    /// avatar's ribs), so the torso is what is left rather than a list. `radius` is in
     /// tracking metres.
     public mutating func keepClear(of surface: [(joint: Int, position: SIMD3<Float>)], radius: Float = 0.1) {
         var limbs: Set<Int> = [skeleton.neck ?? skeleton.head]

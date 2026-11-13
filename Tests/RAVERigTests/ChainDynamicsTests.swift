@@ -4,7 +4,7 @@ import simd
 
 /// The chain has three jobs: keep its length, droop under gravity without
 /// collapsing, and follow the body late rather than never. Everything is
-/// measured on a tail the size of the Synth's — ten joints, 1.15 m, held
+/// measured on a tail the size of a digitigrade avatar's — ten joints, 1.15 m, held
 /// straight back at hip height — so the defaults are judged on the thing
 /// they were chosen for.
 @Suite struct ChainDynamicsTests {

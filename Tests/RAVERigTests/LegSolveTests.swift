@@ -2,7 +2,7 @@ import Testing
 import simd
 @testable import RAVERig
 
-/// A digitigrade leg as the Synth has one: hip, knee forward, hock back, and a
+/// A digitigrade leg as a VRChat avatar has one: hip, knee forward, hock back, and a
 /// foot segment from the hock down to the toe. Lengths in metres, +z forward.
 private func digitigrade() -> (solver: PoseSolver, pose: [JointPose], chain: PoseSolver.Chain) {
     let pose = [

@@ -24,7 +24,7 @@ public struct TailProfile: Sendable, Equatable {
 ///
 /// A tail is a chain that leaves the pelvis, carries skin, is not one of the
 /// limbs the humanoid inference already claimed, and runs away from the body
-/// rather than out to a side. The Synth's is ten joints in a straight line
+/// rather than out to a side. A digitigrade avatar's is ten joints in a straight line
 /// backward at hip height; a hanging tail runs downward instead, and both
 /// read as a tail here. The pelvis plates beside it are single joints, the
 /// unused plantigrade leg chain carries no skin, and the spine and legs are

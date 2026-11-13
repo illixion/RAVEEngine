@@ -16,20 +16,20 @@ import simd
     static let joints: [(String, SIMD3<Float>)] = [
         ("Root", [0, 0, 0]),
         ("Root/Spine", [0, 1.2, 0]),
-        ("Root/Spine/PCP_Breast_L", [0.1, 0.2, 0.08]),
-        ("Root/Spine/PCP_Breast_L/Breast_L_tip", [0, 0, 0.12]),
-        ("Root/Butt_L", [0.1, 0.9, -0.1]),
+        ("Root/Spine/XYZ_Pouch_L", [0.1, 0.2, 0.08]),
+        ("Root/Spine/XYZ_Pouch_L/Pouch_L_tip", [0, 0, 0.12]),
+        ("Root/Cheek_L", [0.1, 0.9, -0.1]),
         ("Root/Tail_1", [0, 0.95, -0.12]),
         ("Root/Tail_1/Tail_2", [0, 0, -0.25]),
         ("Root/Tail_1/Tail_2/Tail_3", [0, 0, -0.25]),
         ("Root/Tail_1/Tail_2/Tail_3/Tail_4", [0, 0, -0.25]),
-        ("Root/Spine/Breast_L_front", [0.1, 0.2, 0.08]),
-        ("Root/Spine/Breast_L_front/Breast_L_front_tip", [0, 0, 0.2]),
+        ("Root/Spine/Pouch_L_front", [0.1, 0.2, 0.08]),
+        ("Root/Spine/Pouch_L_front/Pouch_L_front_tip", [0, 0, 0.2]),
     ]
     static let names = joints.map(\.0)
     static let parents = PoseSolver.parents(fromPaths: names)
     static let rest = joints.map { JointPose(translation: $0.1) }
-    static let breast = 2, breastTip = 3, butt = 4, tail = 5, front = 9, frontTip = 10
+    static let pouch = 2, pouchTip = 3, cheek = 4, tail = 5, front = 9, frontTip = 10
 
     private func bones(_ specs: [JiggleSpec]) -> JiggleBones {
         JiggleBones(specs: specs, jointNames: Self.names, parents: Self.parents, rest: Self.rest)
@@ -54,7 +54,7 @@ import simd
     /// returning the swing tip's world displacement from where a rigid body
     /// would put it, every frame.
     private func run(_ bones: inout JiggleBones, seconds: Float, fps: Float = 90, start: Float = 0,
-                     scale: Float = 1, sizeScale: Float = 1, joint: Int = breastTip,
+                     scale: Float = 1, sizeScale: Float = 1, joint: Int = pouchTip,
                      path: (Float) -> SIMD3<Float>) -> [SIMD3<Float>] {
         var out: [SIMD3<Float>] = []
         let frames = Int((seconds * fps).rounded())
@@ -78,9 +78,9 @@ import simd
     // MARK: Holding still
 
     @Test func aStillBodyWithoutGravityHoldsItsPose() {
-        var spec = JiggleSpec.breast("PCP_Breast_L")
+        var spec = JiggleSpec.softSwing("XYZ_Pouch_L")
         spec.gravity = 0
-        var b = bones([spec, .butt("Butt_L").zeroGravity, JiggleSpec.tail("Tail_1", chainLength: 4).zeroGravity])
+        var b = bones([spec, .softSpring("Cheek_L").zeroGravity, JiggleSpec.tail("Tail_1", chainLength: 4).zeroGravity])
         var pose = Self.rest
         for _ in 0..<270 {
             pose = Self.rest
@@ -93,7 +93,7 @@ import simd
     }
 
     @Test func gravitySagsALittleAndSettles() {
-        var b = bones([.breast("PCP_Breast_L")])
+        var b = bones([.softSwing("XYZ_Pouch_L")])
         let shifts = run(&b, seconds: 4) { _ in .zero }
         let sag = shifts.last!
         // Down, a few millimetres: 0.15 g on a 2.2 Hz spring is 7.7 mm.
@@ -107,8 +107,8 @@ import simd
     @Test func aPartPutDownStartsHangingRatherThanFalling() {
         // A tail held straight out, at rest: switched on (or reset) it should
         // already hang as it will settle, not drop and bounce. Started rigid,
-        // Mal0's tail whipped to its 30° limit on every new hiding spot.
-        var b = bones([JiggleSpec.tail("Tail_1", chainLength: 4), .breast("PCP_Breast_L")])
+        // A creature's five-joint tail whipped to its 30° limit on every new hiding spot.
+        var b = bones([JiggleSpec.tail("Tail_1", chainLength: 4), .softSwing("XYZ_Pouch_L")])
         var peaks = [String: Float]()
         for _ in 0..<360 {
             var pose = Self.rest
@@ -126,7 +126,7 @@ import simd
     // MARK: Bouncing
 
     @Test func steadyTravelIsNotFeltButAStopIs() {
-        var spec = JiggleSpec.breast("PCP_Breast_L")
+        var spec = JiggleSpec.softSwing("XYZ_Pouch_L")
         spec.gravity = 0
         var b = bones([spec])
         // 1 m/s along +X for three seconds, then a dead stop.
@@ -138,13 +138,13 @@ import simd
         #expect(cruising < 1e-3, "trailed \(cruising) m at a steady walk")
         #expect(afterStop > 0.01, "a stop moved the tip only \(afterStop) m")
         #expect(settled < 1e-3, "still \(settled) m off three seconds after")
-        // Forward first: the flesh carries on when the body stops.
+        // Forward first: the soft part carries on when the body stops.
         let firstBig = shifts[(3 * 90)...].first { simd_length($0) > 0.002 }!
         #expect(firstBig.x > 0)
     }
 
     @Test func itBouncesAtTheFrequencyAskedFor() {
-        var spec = JiggleSpec(.swing, joint: "PCP_Breast_L", frequency: 2, damping: 0.03, gravity: 0, maxAngle: 80)
+        var spec = JiggleSpec(.swing, joint: "XYZ_Pouch_L", frequency: 2, damping: 0.03, gravity: 0, maxAngle: 80)
         spec.radius = 0
         var b = bones([spec])
         _ = run(&b, seconds: 0.1) { _ in .zero }
@@ -160,7 +160,7 @@ import simd
 
     @Test func dampingDecidesHowSoonItSettles() {
         func ringDown(_ damping: Float) -> Int {
-            var spec = JiggleSpec(.swing, joint: "PCP_Breast_L", frequency: 2.5, damping: damping, gravity: 0)
+            var spec = JiggleSpec(.swing, joint: "XYZ_Pouch_L", frequency: 2.5, damping: damping, gravity: 0)
             spec.maxAngle = 80
             var b = bones([spec])
             _ = run(&b, seconds: 0.1) { _ in .zero }
@@ -174,7 +174,7 @@ import simd
 
     @Test func theLookDoesNotDependOnTheFrameRate() {
         func peak(fps: Float) -> Float {
-            var spec = JiggleSpec.breast("PCP_Breast_L")
+            var spec = JiggleSpec.softSwing("XYZ_Pouch_L")
             spec.gravity = 0
             var b = bones([spec])
             let shifts = run(&b, seconds: 4, fps: fps) { t in SIMD3(min(t, 2) * 1.2, 0, 0) }
@@ -188,7 +188,7 @@ import simd
     // MARK: Limits, whatever is done to it
 
     @Test func aSwingStaysInsideItsConeAndKeepsItsLength() {
-        var spec = JiggleSpec.breast("PCP_Breast_L")
+        var spec = JiggleSpec.softSwing("XYZ_Pouch_L")
         spec.maxAngle = 15
         var b = bones([spec])
         var worst: Float = 0
@@ -198,8 +198,8 @@ import simd
             let world = translation(SIMD3(sin(t * 17) * 0.4, cos(t * 23) * 0.3, sin(t * 11) * 0.5))
             var pose = Self.rest
             b.apply(to: &pose, modelToWorld: world, deltaTime: 1 / 90)
-            worst = max(worst, deflection(b, "PCP_Breast_L"))
-            let length = simd_distance(position(Self.breastTip, in: pose), position(Self.breast, in: pose))
+            worst = max(worst, deflection(b, "XYZ_Pouch_L"))
+            let length = simd_distance(position(Self.pouchTip, in: pose), position(Self.pouch, in: pose))
             worstLength = max(worstLength, abs(length - 0.12))
         }
         #expect(worst <= 15.01, "swung \(worst)°")
@@ -208,21 +208,21 @@ import simd
     }
 
     @Test func aSpringStaysWithinItsReach() {
-        var b = bones([.butt("Butt_L")])
+        var b = bones([.softSpring("Cheek_L")])
         var worst: Float = 0
         for f in 1...600 {
             let t = Float(f) / 90
             let world = translation(SIMD3(sin(t * 19) * 0.4, cos(t * 13) * 0.3, 0))
             var pose = Self.rest
             b.apply(to: &pose, modelToWorld: world, deltaTime: 1 / 90)
-            worst = max(worst, simd_distance(pose[Self.butt].translation, Self.rest[Self.butt].translation))
+            worst = max(worst, simd_distance(pose[Self.cheek].translation, Self.rest[Self.cheek].translation))
         }
         #expect(worst <= 0.0201, "lagged \(worst) m")
         #expect(worst > 0.015, "barely moved: \(worst) m")
     }
 
     @Test func carryingTheWholeBodyLeavesOnlyTheAnimation() {
-        var spec = JiggleSpec.breast("PCP_Breast_L")
+        var spec = JiggleSpec.softSwing("XYZ_Pouch_L")
         spec.carry = 1
         spec.gravity = 0
         var b = bones([spec])
@@ -234,14 +234,14 @@ import simd
             world = world * turn
             var pose = Self.rest
             b.apply(to: &pose, modelToWorld: world, deltaTime: 1 / 90)
-            worst = max(worst, deflection(b, "PCP_Breast_L"))
+            worst = max(worst, deflection(b, "XYZ_Pouch_L"))
         }
         #expect(worst < 0.05, "carried body still swung \(worst)°")
     }
 
     @Test func aSmallerCharacterJigglesTheSameWay() {
         func peakAngle(scale: Float) -> Float {
-            var b = bones([.breast("PCP_Breast_L")])
+            var b = bones([.softSwing("XYZ_Pouch_L")])
             var peak: Float = 0
             for f in 1...360 {
                 let t = Float(f) / 90
@@ -251,7 +251,7 @@ import simd
                 world.columns.2 *= scale
                 var pose = Self.rest
                 b.apply(to: &pose, modelToWorld: world, deltaTime: 1 / 90, sizeScale: scale)
-                if t > 2 { peak = max(peak, deflection(b, "PCP_Breast_L")) }
+                if t > 2 { peak = max(peak, deflection(b, "XYZ_Pouch_L")) }
             }
             return peak
         }
@@ -260,7 +260,7 @@ import simd
     }
 
     @Test func aTeleportIsNotAFling() {
-        var b = bones([.breast("PCP_Breast_L")])
+        var b = bones([.softSwing("XYZ_Pouch_L")])
         _ = run(&b, seconds: 2) { _ in .zero }
         let shifts = run(&b, seconds: 1, start: 2) { _ in SIMD3(5, 0, 0) }
         #expect(shifts.map { simd_length($0) }.max()! < 0.012)
@@ -271,27 +271,27 @@ import simd
     @Test func gravityPullsDownInTheWorldWhateverWayTheSkeletonIsBuilt() {
         // The skeleton lying on its side, its model up along world -X, the
         // way an asset authored in another up axis carries its turn in the
-        // model-to-world transform. The breast bone still points along
+        // model-to-world transform. The pouch bone still points along
         // world +Z, level, so gravity can swing it. Applied in model space by
         // mistake, gravity would pull the tip toward world +X instead.
-        var b = bones([JiggleSpec.breast("PCP_Breast_L").withGravity(1)])
+        var b = bones([JiggleSpec.softSwing("XYZ_Pouch_L").withGravity(1)])
         let zUp = float4x4(simd_quatf(angle: .pi / 2, axis: SIMD3(0, 0, 1)))
         var pose = Self.rest
         for _ in 0..<360 {
             pose = Self.rest
             b.apply(to: &pose, modelToWorld: zUp, deltaTime: 1 / 90)
         }
-        let sagged = position(Self.breastTip, in: pose, world: zUp)
-        let rigid = position(Self.breastTip, in: Self.rest, world: zUp)
+        let sagged = position(Self.pouchTip, in: pose, world: zUp)
+        let rigid = position(Self.pouchTip, in: Self.rest, world: zUp)
         #expect(sagged.y < rigid.y - 0.01, "tip went from \(rigid) to \(sagged)")
         #expect(abs(sagged.x - rigid.x) < 1e-3)
     }
 
     @Test func handsPushTheTipAway() {
-        var spec = JiggleSpec.breast("PCP_Breast_L")
+        var spec = JiggleSpec.softSwing("XYZ_Pouch_L")
         spec.gravity = 0
         var b = bones([spec])
-        let tip = position(Self.breastTip, in: Self.rest)
+        let tip = position(Self.pouchTip, in: Self.rest)
         // A palm just in front of the tip, a little to the side.
         let hand = ChainDynamics.Sphere(center: tip + SIMD3(0.02, 0, 0.03), radius: 0.04)
         var pose = Self.rest
@@ -299,28 +299,28 @@ import simd
             pose = Self.rest
             b.apply(to: &pose, modelToWorld: matrix_identity_float4x4, deltaTime: 1 / 90, obstacles: [hand])
         }
-        let pushed = position(Self.breastTip, in: pose)
+        let pushed = position(Self.pouchTip, in: pose)
         // As far as its 20° cone lets it go: out of the hand's way, and to
         // the side away from the hand.
         #expect(simd_distance(pushed, hand.center) > simd_distance(tip, hand.center) + 0.025,
                 "tip only got to \(simd_distance(pushed, hand.center)) m from the hand")
         #expect(pushed.x < tip.x - 0.02, "pushed toward the hand: \(pushed)")
-        #expect(deflection(b, "PCP_Breast_L") > 19.9)
+        #expect(deflection(b, "XYZ_Pouch_L") > 19.9)
     }
 
     // MARK: Resolving a request
 
     @Test func namesResolveExactlyOrBySuffixAndFailuresSayWhy() {
         let b = bones([
-            .breast("Breast_L"),                       // suffix of PCP_Breast_L
-            .butt("Nope"),                             // absent
-            JiggleSpec(.swing, joint: "Butt_L"),       // a leaf, no tip
+            .softSwing("Pouch_L"),                       // suffix of XYZ_Pouch_L
+            .softSpring("Nope"),                             // absent
+            JiggleSpec(.swing, joint: "Cheek_L"),       // a leaf, no tip
             .ear("tip"),                               // ambiguous suffix
         ])
-        #expect(b.parts.map(\.name) == ["PCP_Breast_L"])
+        #expect(b.parts.map(\.name) == ["XYZ_Pouch_L"])
         let reasons = Dictionary(uniqueKeysWithValues: b.unresolved.map { ($0.joint, $0.reason) })
         #expect(reasons["Nope"]?.contains("no joint") == true)
-        #expect(reasons["Butt_L"]?.contains("leaf") == true)
+        #expect(reasons["Cheek_L"]?.contains("leaf") == true)
         #expect(reasons["tip"]?.contains("end with") == true)
     }
 
@@ -342,7 +342,7 @@ import simd
     }
 
     @Test func aChainWithShorteningLinksSettlesAfterAJolt() {
-        // Mal0's tail in miniature: five links shortening toward the tip,
+        // A creature's tail in miniature: five links shortening toward the tip,
         // the softest default damping, a 12 cm hop. Pulled along their
         // parents' simulated directions, the last links were still swinging
         // against their 30° limit two seconds after the base had settled.
@@ -386,22 +386,22 @@ import simd
     }
 
     @Test func linkedJointsTurnWithTheSimulatedOne() {
-        var spec = JiggleSpec.breast("PCP_Breast_L", linked: ["Breast_L_front"])
+        var spec = JiggleSpec.softSwing("XYZ_Pouch_L", linked: ["Pouch_L_front"])
         spec.gravity = 0
         var b = bones([spec])
         #expect(b.parts.count == 1)
-        #expect(b.parts[0].joints == [Self.breast, Self.front])
+        #expect(b.parts[0].joints == [Self.pouch, Self.front])
         _ = run(&b, seconds: 3) { t in SIMD3(min(t, 2), 0, 0) }
         var pose = Self.rest
         b.apply(to: &pose, modelToWorld: translation(SIMD3(2, 0, 0)), deltaTime: 1 / 90)
         let m = model(pose)
-        let a = PoseSolver.rotation(of: m[Self.breast]), c = PoseSolver.rotation(of: m[Self.front])
+        let a = PoseSolver.rotation(of: m[Self.pouch]), c = PoseSolver.rotation(of: m[Self.front])
         #expect(abs(simd_dot(a.vector, c.vector)) > 0.99999)
         #expect(a.angle > 0.01)
     }
 
     @Test func eachJointIsJiggledOnce() {
-        let b = bones([.breast("PCP_Breast_L"), .ear("PCP_Breast_L")])
+        let b = bones([.softSwing("XYZ_Pouch_L"), .ear("XYZ_Pouch_L")])
         #expect(b.parts.count == 1)
         #expect(b.unresolved.first?.reason.contains("already") == true)
     }
@@ -409,15 +409,15 @@ import simd
     // MARK: For an IK host
 
     @Test func constraintTargetsAreWhereTheTipsWent() {
-        var b = bones([.breast("PCP_Breast_L"), .butt("Butt_L")])
-        #expect(b.constrainedJoints == [Self.breastTip])
+        var b = bones([.softSwing("XYZ_Pouch_L"), .softSpring("Cheek_L")])
+        #expect(b.constrainedJoints == [Self.pouchTip])
         _ = run(&b, seconds: 2.2) { t in SIMD3(min(t, 2), 0, 0) }
         var pose = Self.rest
         b.apply(to: &pose, modelToWorld: translation(SIMD3(2, 0, 0)), deltaTime: 1 / 90)
         let targets = b.constraintTargets(in: pose)
         #expect(targets.count == 1)
-        #expect(simd_distance(targets[0], position(Self.breastTip, in: pose)) < 1e-6)
-        #expect(simd_distance(targets[0], position(Self.breastTip, in: Self.rest)) > 1e-3)
+        #expect(simd_distance(targets[0], position(Self.pouchTip, in: pose)) < 1e-6)
+        #expect(simd_distance(targets[0], position(Self.pouchTip, in: Self.rest)) > 1e-3)
     }
 
     @Test func anAnalysedRigNamesTheSameConstraintsAsThePose() {
@@ -429,8 +429,8 @@ import simd
                               parent: Self.parents[i],
                               restHead: PoseSolver.translation(of: model[i]))
         })
-        let specs: [JiggleSpec] = [.breast("PCP_Breast_L", linked: ["Breast_L_front"]),
-                                   .tail("Tail_1", chainLength: 4), .butt("Butt_L")]
+        let specs: [JiggleSpec] = [.softSwing("XYZ_Pouch_L", linked: ["Pouch_L_front"]),
+                                   .tail("Tail_1", chainLength: 4), .softSpring("Cheek_L")]
         let fromRig = JiggleBones(specs: specs, rig: rig)
         let fromPose = bones(specs)
         #expect(fromRig.constrainedJoints.map { rig.joints[$0].name }
@@ -441,7 +441,7 @@ import simd
     // MARK: As data
 
     @Test func aSpecReadsFromJSONWithDefaults() throws {
-        let json = #"[{"joint":"Butt_L","motion":"spring","maxOffset":0.01},{"joint":"Ear_L","chainLength":3}]"#
+        let json = #"[{"joint":"Cheek_L","motion":"spring","maxOffset":0.01},{"joint":"Ear_L","chainLength":3}]"#
         let specs = try JSONDecoder().decode([JiggleSpec].self, from: Data(json.utf8))
         #expect(specs[0].motion == .spring)
         #expect(specs[0].maxOffset == 0.01)

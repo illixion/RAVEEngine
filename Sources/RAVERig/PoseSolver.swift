@@ -239,8 +239,8 @@ public struct PoseSolver: Sendable {
     ///
     /// FABRIK reaches the same targets, but on a chain longer than two bones
     /// it chooses among many shapes that all reach, starting from whatever
-    /// the clip happened to show. Measured on the headset with the Synth's
-    /// four-segment legs, that was a leg that changed shape between frames —
+    /// the clip happened to show. Measured on the headset with a digitigrade
+    /// avatar's four-segment legs, that was a leg that changed shape between frames —
     /// crossing over the other, or lying nearly flat — and a gait that read as
     /// a series of snaps. This has exactly one answer for a given target and
     /// pole, so neighbouring frames give neighbouring legs.

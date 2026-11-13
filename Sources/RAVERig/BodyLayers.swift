@@ -3,7 +3,8 @@ import simd
 
 /// The procedural layers a character's body gets on top of whatever poses
 /// it: the head turning to look, the tail carried and swung as a weighted
-/// chain, and the soft parts (`JiggleBones`).
+/// chain, the soft parts (`JiggleBones`: ears, hair, pouches), and where the
+/// wearer's hands touch the body (`TouchLayer`).
 ///
 /// One stack for every body. A host hands it the pose it is about to write
 /// (from a clip, from a performer's tracking, from a physics body), where
@@ -12,8 +13,8 @@ import simd
 /// live here rather than in the code that draws one kind of body, a
 /// character looks, wags and jiggles the same wherever it appears.
 ///
-/// Order: look, then tail, then soft parts, so hair on a turned head and
-/// flesh on a moved body answer the pose they end up on.
+/// Order: look, then touch, then tail, then soft parts, so hair on a turned
+/// head and an ear on a moved body answer the pose they end up on.
 ///
 /// World space is Y-up, in metres. Pure arithmetic: no framework, so the
 /// same code poses a RealityKit skeleton and a GoldSrc bone palette.
@@ -33,19 +34,25 @@ public struct BodyLayers: Sendable {
         public var hips: String?
         /// Each leg from the thigh down, for keeping the tail out of them.
         public var legs: [[String]]
+        /// Hips up to the chest, for where the body can be touched.
+        public var spine: [String]
+        /// Each arm from the upper arm down.
+        public var arms: [[String]]
         /// The way the character faces, in the skeleton's model space.
         public var forward: SIMD3<Float>
         /// Up, in the skeleton's model space (a Blender export's is +Z).
         public var up: SIMD3<Float>
 
         public init(head: String? = nil, neck: [String] = [], tail: [String] = [],
-                    hips: String? = nil, legs: [[String]] = [],
+                    hips: String? = nil, legs: [[String]] = [], spine: [String] = [], arms: [[String]] = [],
                     forward: SIMD3<Float> = SIMD3(0, 0, 1), up: SIMD3<Float> = SIMD3(0, 1, 0)) {
             self.head = head
             self.neck = neck
             self.tail = tail
             self.hips = hips
             self.legs = legs
+            self.spine = spine
+            self.arms = arms
             self.forward = forward
             self.up = up
         }
@@ -59,6 +66,10 @@ public struct BodyLayers: Sendable {
             tail = TailArchitecture.find(landmarks: landmarks, rig: rig)?.chain.map { rig.joints[$0].name } ?? []
             hips = rig.joints[landmarks.hips].name
             legs = [landmarks.leftLeg, landmarks.rightLeg].map { leg in leg.map { rig.joints[$0].name } }
+            var torso = [landmarks.hips] + landmarks.spine.filter { $0 != landmarks.hips && $0 != landmarks.chest }
+            torso.append(landmarks.chest)
+            spine = torso.map { rig.joints[$0].name }
+            arms = [landmarks.leftArm, landmarks.rightArm].map { arm in arm.map { rig.joints[$0].name } }
             self.forward = forward
             self.up = up
         }
@@ -129,6 +140,8 @@ public struct BodyLayers: Sendable {
     public var tail: TailLayer?
     /// Nil when nothing was asked for.
     public var jiggle: JiggleBones?
+    /// Nil when the rig names no torso to touch.
+    public var touch: TouchLayer?
     /// Off holds the soft parts on the pose they are given.
     public var jiggleEnabled = true
     /// Whether hands push the soft parts.
@@ -143,7 +156,7 @@ public struct BodyLayers: Sendable {
     /// How the body gives to a pull on the tail.
     public var give = Give()
     /// The hips' offset from the pose they were given, world space, as of
-    /// the last frame: the tug of a held tail, eased.
+    /// the last frame: the tug of a held tail and the push of a hand, eased.
     public private(set) var bodyShift: SIMD3<Float> = .zero
     private var shiftedThisFrame = false
 
@@ -183,6 +196,11 @@ public struct BodyLayers: Sendable {
         }
         hips = rig.hips.flatMap(find)
         legs = rig.legs.map { $0.compactMap(find) }.filter { $0.count >= 2 }
+        let spine = rig.spine.compactMap(find)
+        if !spine.isEmpty {
+            touch = TouchLayer(head: rig.head.flatMap(find), neck: rig.neck.last.flatMap(find), spine: spine,
+                               arms: rig.arms.map { $0.compactMap(find) }.filter { $0.count >= 2 }, legs: legs)
+        }
         var specs = jiggle
         if tail != nil {
             let onTail = Set(chain.map { leaves[$0] })
@@ -206,6 +224,10 @@ public struct BodyLayers: Sendable {
         shiftedThisFrame = false
         look?.apply(to: &pose, solver: solver, modelToWorld: frame.modelToWorld,
                     target: frame.lookAt, deltaTime: frame.deltaTime)
+        if touch != nil {
+            touch?.update(model: solver.modelMatrices(of: pose), modelToWorld: frame.modelToWorld, hips: hips,
+                          frame: frame, skip: Set(tail?.heldJoints.keys ?? [:].keys))
+        }
         if tail != nil {
             let model = solver.modelMatrices(of: pose)
             // The legs, as capsules a twelfth of a metre thick at a person's
@@ -242,6 +264,7 @@ public struct BodyLayers: Sendable {
         let limit = give.limit * max(sizeScale, 1e-3)
         let length = simd_length(wanted)
         if length > limit { wanted *= limit / length }
+        wanted += touch?.shift ?? .zero
         let dt = min(max(deltaTime, 0), 0.1)
         bodyShift += (wanted - bodyShift) * min(1, dt / max(give.time, 1e-3))
         guard simd_length(bodyShift) > 1e-5 else { return }
@@ -259,6 +282,7 @@ public struct BodyLayers: Sendable {
     public mutating func reset() {
         tail?.reset()
         jiggle?.reset()
+        touch?.reset()
         bodyShift = .zero
     }
 

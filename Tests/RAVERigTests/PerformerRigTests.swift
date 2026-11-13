@@ -18,8 +18,8 @@ struct PerformerRigTests {
     static let rightUpper = 14, rightFore = 15, rightHand = 16
     static let rightIndex = [17, 18], rightMiddle = [19, 20], rightThumb = [21, 22]
 
-    /// `metacarpals` starts each finger inside the palm, the way the Synth's
-    /// do, with the knuckle at its second joint.
+    /// `metacarpals` starts each finger inside the palm, the way a digitigrade
+    /// avatar's do, with the knuckle at its second joint.
     static func skeleton(metacarpals: Bool = false, legs: Bool = false) -> PerformerRig.Skeleton {
         func j(_ x: Float, _ y: Float, _ z: Float) -> JointPose { JointPose(translation: SIMD3(x, y, z)) }
         // The avatar faces +Z, so its left is +X.
@@ -86,7 +86,7 @@ struct PerformerRigTests {
                                        finger(offset: -0.01), finger(offset: -0.03)])
     }
 
-    /// The Synth's jaw has a tongue chain whose root sits behind and below
+    /// A digitigrade avatar's jaw has a tongue chain whose root sits behind and below
     /// the hinge. Opening the mouth must still lower the chin, which is in
     /// front of the hinge whatever the jaw's children are.
     @Test func theJawOpensDownwardWhateverItsChildren() throws {
@@ -550,7 +550,7 @@ struct PerformerRigTests {
     /// The test skeleton with each arm bone split in two the way Blender's
     /// Rigify splits them: `upper_arm.001` between shoulder and elbow,
     /// `forearm.001` between elbow and wrist, appended so every other joint
-    /// keeps its index. Mal0's arms are built this way.
+    /// keeps its index. A Rigify creature's arms are built this way.
     static func segmentedSkeleton() -> (skeleton: PerformerRig.Skeleton, segments: [Int]) {
         var base = skeleton()
         var parents = base.parents, rest = base.rest

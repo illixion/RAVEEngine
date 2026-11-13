@@ -22,7 +22,7 @@ import simd
 ///
 /// It also handles the leg we actually have. A trigonometric two-bone solver
 /// — the usual answer, and what FinalIK uses for a human leg — assumes two
-/// segments. The Synth's digitigrade leg is thigh, shin, foot, toe: three
+/// segments. A digitigrade avatar's leg is thigh, shin, foot, toe: three
 /// segments. FABRIK does not care how many.
 public enum FABRIK {
 
@@ -107,7 +107,7 @@ public enum FABRIK {
     ///   of the chain's total length. It earns its place twice. A leg at full
     ///   extension is a locked leg, which reads as a limp whatever the rest
     ///   of the gait does. And FABRIK converges slowly there for the same
-    ///   geometric reason — measured on a Synth-shaped leg, four iterations
+    ///   geometric reason — measured on a digitigrade leg, four iterations
     ///   land within a hundredth of a millimetre at 90% extension and are
     ///   still 14 mm out at 99%. Keeping the aim inside the limit means the
     ///   solver never works in that regime, so a cheap iteration count is

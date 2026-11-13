@@ -86,14 +86,14 @@ public enum HumanoidInferenceError: Error, CustomStringConvertible {
 
 /// Finds the humanoid core of a rig from geometry and skin weights alone.
 ///
-/// Name matching is deliberately absent from the decision path. Synth alone
-/// spells the same joint three ways (`Def_Shoulder_L`, `Def_shoulder_r`,
+/// Name matching is deliberately absent from the decision path. One digitigrade
+/// avatar alone spells the same joint three ways (`Def_Shoulder_L`, `Def_shoulder_r`,
 /// `Def_hand_l`), and a rig in another language shares no tokens at all. Names
 /// are used only to *explain* a choice after it is made.
 ///
 /// Two measurements do the work:
 ///
-///   - **Skin weight.** Synth carries a complete second leg chain
+///   - **Skin weight.** A digitigrade avatar can carry a complete second leg chain
 ///     (`Plantie_Thigh/Shin/Foot`) that no vertex references; every bone reads
 ///     `weightedVertices == 0` while the real digitigrade legs read 300–600.
 ///   - **Reach.** A limb is a branch that travels. Ribs, jiggle clusters and
@@ -187,8 +187,8 @@ public enum HumanoidInference {
         // tongue, ears, hair) are not kept — they are pure noise to a biped
         // matcher, and the manifest names the ones that matter (gaze, visemes)
         // separately against the unpruned skeleton.
-        // The whole head chain, not just its ends: a two-joint neck (Mal0's
-        // spine.004 > spine.005) otherwise loses its middle joint, and the
+        // The whole head chain, not just its ends: a two-joint neck (a Rigify
+        // creature's spine.004 > spine.005) otherwise loses its middle joint, and the
         // head with it, since a pruned joint takes its subtree.
         var keep = Set(landmarks.all).union(collapse).union(headChain)
         keep.formUnion(rig.ancestors(of: hips))
@@ -198,7 +198,7 @@ public enum HumanoidInference {
 
         // Tempting and wrong: also dropping every zero-weight subtree here.
         // A weightless joint cannot move the mesh, so it looks like free
-        // accuracy — but measured on Synth it took validation from 13/15 down
+        // accuracy — but measured on a digitigrade avatar it took validation from 13/15 down
         // to 11/15. It strips Mixamo's finger tips as well as its end markers,
         // leaving the source hand three joints shorter than the target's, and
         // the feet then align one joint out in the other direction. The
@@ -343,8 +343,8 @@ public enum HumanoidInference {
         while true {
             let all = children[cursor]
             guard let next = all.max(by: { tipward($0) < tipward($1) }), tipward(next) > 0 else { break }
-            // Only children that travel count toward a fan. Mal0's shoulder
-            // carries two mane bones beside the arm, both reaching nothing,
+            // Only children that travel count toward a fan. A Rigify creature's
+            // shoulder carries two mane bones beside the arm, both reaching nothing,
             // and counting them ended the arm at the shoulder. The bar is
             // deliberately near zero: uneven toes (a little toe a quarter the
             // length of the big one) are still a fan.
@@ -352,8 +352,8 @@ public enum HumanoidInference {
             let kids = all.filter { tipward($0) > longest * 0.01 }
             // A joint that fans into three or more children is a hand or a
             // foot; the limb ends there and the digits hang off it. Two
-            // children count as a fan only if both travel comparably — Synth's
-            // pinky toe has three bones to the other toes' two, so a
+            // children count as a fan only if both travel comparably — a digitigrade
+            // avatar's pinky toe has three bones to the other toes' two, so a
             // similar-reach test alone walks straight down the longest digit.
             if kids.count >= 3 { break }
             if kids.count == 2 {
@@ -370,9 +370,9 @@ public enum HumanoidInference {
     /// target's.
     ///
     /// `automatchBiped` aligns a limb from its tip. Mixamo's leg ends in a
-    /// weightless `Toe_End` marker below `ToeBase`; Mal0's foot ends at its
-    /// toe. One joint more on the source shifted the whole leg: Mixamo's foot
-    /// drove Mal0's shin and the walk's stride came out at 15% of the source.
+    /// weightless `Toe_End` marker below `ToeBase`; a Rigify creature's foot ends
+    /// at its toe. One joint more on the source shifted the whole leg: Mixamo's foot
+    /// drove the creature's shin and the walk's stride came out at 15% of the source.
     /// (The head had the same fault with `HeadTop_End`; pruning the source's
     /// branches fixed that one.) Only weightless tips are ever dropped, so a
     /// source can lose end markers but never a bone that moves the mesh.
@@ -459,7 +459,7 @@ public enum HumanoidInference {
         guard !out.isEmpty else { throw HumanoidInferenceError.noHead }
         // Stop where the chain stops being structure and starts being detail.
         // A jaw bone can sit HIGHER than the skull joint it hangs off, so the
-        // topmost joint is not the head; the heaviest one is. Synth reads
+        // topmost joint is not the head; the heaviest one is. A digitigrade avatar reads
         // neck 1500 -> head 1981 -> jaw 635, and the drop at the jaw is the
         // boundary.
         var running = 0

@@ -70,7 +70,7 @@ import simd
     }
 
     @Test func aWeightlessChainIsNotATail() {
-        // Synth's unused plantigrade legs: full length, no skin.
+        // A digitigrade avatar's unused plantigrade legs: full length, no skin.
         let (rig, landmarks) = creature { joints in
             chain(&joints, name: "plantie", parent: 0, from: [0.15, 0.95, 0], step: [0, -0.3, 0], count: 4, weight: 0)
         }

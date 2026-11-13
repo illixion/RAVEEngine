@@ -48,7 +48,7 @@ extension LegArchitecture {
 
     /// Above this fraction of leg length, an ankle is carried rather than
     /// planted. Measured: Mixamo's human leg lifts its ankle 0.08 of a leg,
-    /// the Synth's lifts it 0.36. Anything in between is a stylised human or
+    /// a digitigrade avatar's lifts it 0.36. Anything in between is a stylised human or
     /// a shallow digitigrade, and either reading behaves sensibly — the
     /// ground contact is chosen by height, not by this number.
     public static let digitigradeThreshold: Float = 0.18

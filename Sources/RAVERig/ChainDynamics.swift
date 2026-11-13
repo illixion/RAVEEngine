@@ -26,7 +26,7 @@ public struct ChainDynamics: Sendable, Equatable {
         public var gravity: Float = 9.81
         /// How much of gravity the chain feels. At one it is a rope; a tail
         /// held up by its own muscle feels much less. With the stiffness
-        /// below, the Synth's 1.15 m tail droops 15 cm at the tip and
+        /// below, a digitigrade avatar's 1.15 m tail droops 15 cm at the tip and
         /// trails 9 cm behind a 0.5 m/s walk (measured in the tests).
         public var gravityScale: Float = 0.6
         /// Spring toward the animated shape, per second squared. Higher is
@@ -40,8 +40,8 @@ public struct ChainDynamics: Sendable, Equatable {
         /// `stiffness * substep²` stays well under one.
         public var substep: Float = 1.0 / 120
         /// Radius of the chain itself, so a hand meets its surface rather
-        /// than its centreline. One value along the whole length; the
-        /// Synth's tail tapers, and this sits between its base and its tip.
+        /// than its centreline. One value along the whole length; that
+        /// avatar's tail tapers, and this sits between its base and its tip.
         public var thickness: Float = 0.035
         /// A base moved further than this in one frame was teleported, and
         /// the chain is put down where it now is rather than whipped across
@@ -488,3 +488,5 @@ public struct TailSway: Sendable, Equatable {
         return shape.map { base + rotation.act($0 - base) }
     }
 }
+
+extension ChainDynamics.Settings: Codable {}

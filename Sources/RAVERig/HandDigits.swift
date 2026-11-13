@@ -23,7 +23,7 @@ public struct HandDigits: Sendable, Equatable {
 ///
 /// `automatchBiped` maps hands badly when the two rigs disagree on digits,
 /// and an avatar with three fingers rarely agrees with Mixamo's five. Measured
-/// on Synth (index, middle, thumb, three joints each) it drove the index from
+/// on a digitigrade avatar (index, middle, thumb, three joints each) it drove the index from
 /// Mixamo's RING and the middle from its PINKY, while Mixamo's index and
 /// middle drove nothing. It also aligns each chain from the tip, so a
 /// five-joint source finger (four bones plus the weightless tip marker) skips
@@ -32,7 +32,7 @@ public struct HandDigits: Sendable, Equatable {
 /// The matcher cannot be told a mapping, only fed a skeleton, so the fix is
 /// on the source side: prune its hand down to as many fingers as the target
 /// has, each cut to the target digit's joint count. Which fingers to keep is
-/// then a guess about an opaque matcher — on Synth, keeping index and middle
+/// then a guess about an opaque matcher — on that avatar, keeping index and middle
 /// comes out SWAPPED while index and ring maps straight — so `candidates`
 /// returns choices best-first and the caller keeps the first one a probe
 /// confirms (`Retargeter.correspondences`).
@@ -93,10 +93,10 @@ public enum HandDigitMatching {
         // Fingers run parallel to one another; the thumb runs parallel to
         // none of them. So the thumb is the digit least parallel to its
         // closest sibling. Direction, not position: a thumb root can sit level
-        // with the index root (Synth) or back towards the wrist (Mixamo).
+        // with the index root (a digitigrade avatar) or back towards the wrist (Mixamo).
         // Measured against the hand's mean direction instead, the thumb only
-        // stood 0.046 apart on Synth, whose three digits skew the mean; this
-        // way it is 0.08 (Synth) and 0.17 (Mixamo).
+        // stood 0.046 apart on that avatar, whose three digits skew the mean; this
+        // way it is 0.08 (the avatar) and 0.17 (Mixamo).
         func tip(_ c: [Int]) -> SIMD3<Float> { rig.joints[c.last!].restTail ?? rig.joints[c.last!].restHead }
         let directions = chains.map { simd_normalize_f(tip($0) - rig.joints[$0[0]].restHead) }
         let closest = directions.indices.map { i in
@@ -199,14 +199,14 @@ public enum HandDigitMatching {
     ///
     /// The matcher pairs digit roots, so when the target's root is a
     /// metacarpal — a bone inside the palm, which Mixamo does not have — the
-    /// source's knuckle curl lands in the middle of the palm. On Synth that
+    /// source's knuckle curl lands in the middle of the palm. On a digitigrade avatar that
     /// put Idle's 33° proximal bend at `Index_Base`, ahead of 45° and 24° at
-    /// the two joints after it, and the fingers folded into the palm. Synth's
-    /// own Unity avatar map leaves `Index_Base` unmapped for this reason.
+    /// the two joints after it, and the fingers folded into the palm. The
+    /// avatar's own Unity avatar map leaves `Index_Base` unmapped for this reason.
     ///
     /// Measured, not named: each joint's distance from the wrist as a share
     /// of the wrist-to-fingertip length. The source root (a knuckle) sits at
-    /// 0.51 on Mixamo's index; Synth's `Index_Base` at 0.25 and `Index_1` at
+    /// 0.51 on Mixamo's index; the avatar's `Index_Base` at 0.25 and `Index_1` at
     /// 0.69, so the knuckle is the second joint. Its thumb roots line up
     /// (0.28 against 0.34) and are left alone.
     public static func knuckleShift(source: RigSkeleton, sourceHand: Int, sourceChain: [Int],
@@ -225,7 +225,7 @@ public enum HandDigitMatching {
         // Over the joints actually handed to the matcher: a weightless tip
         // marker left on would stretch the source hand and pull its knuckle
         // back towards the wrist (0.45 instead of 0.51 on Mixamo's index —
-        // close enough to Synth's metacarpal to pick it).
+        // close enough to the avatar's metacarpal to pick it).
         let knuckle = fractions(source, sourceHand, Array(sourceChain.prefix(targetChain.count)))[0]
         let candidates = fractions(target, targetHand, targetChain)
         let nearest = candidates.indices.min { abs(candidates[$0] - knuckle) < abs(candidates[$1] - knuckle) } ?? 0
