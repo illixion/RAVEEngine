@@ -186,7 +186,9 @@ The owner's decisions, which are not up for re-litigation:
 - **Big panels dock to the sleeve** (web browsers, stream controls): a tile opens them beside
   the arm, in the view or in the room. Longwave and spatial-ai-character get these.
 - **Hypnos's HUD and Big Screen modes wear `RAVESleevePresets.mediaRemote`**, whose action ids
-  are RAVEModuleBus's `RAVEMediaActionID` values (a test holds them equal).
+  are RAVEModuleBus's `RAVEMediaActionID` values (a test holds them equal). Done 2026-11-13
+  (`Hypnos/Views/Cinema/CinemaSleeve.swift`, with `volume: true` for the volume row); not yet
+  worn. Longwave's PCVR space wears its own page on the inner face (`PCVRSleeve.swift`).
 - The end state is a **Stream Deck replacement**: user-made pages of keys (the layout is JSON),
   actions sent to the app through RAVEModuleBus and to a Mac or PC through RAVESDK's
   `RAVECompanion`. Neither is linked from here; the app is the glue.
@@ -194,7 +196,12 @@ The owner's decisions, which are not up for re-litigation:
 How it is split: this target is rules only and draws nothing. `RAVEPanel` draws it for
 RealityKit hosts (`RAVESleevePanels`: one flat SwiftUI attachment per tile and one for an open
 radial menu; `RAVESleeveHost` wires a sleeve to them, and an app passes its own `tile:` builder
-to restyle; built for visionOS, not yet run on a headset) and `RAVEHolo` will for Metal hosts
+to restyle; `RAVESleeveWearer` is the rest of what a host does on a Vision Pro, moved out of
+spatial-ai-character's `StreamSleeve` when Hypnos and Longwave needed the same block
+(2026-11-13): the arm and the other hand from ARKit's anchors, the gate, the steadier, the
+wrist anchor, a made-up arm for the simulator, a remote press and a status dictionary for a
+debug endpoint; `RAVESleeveHandFeed` gives predicted hand anchors from a provider nothing else
+reads. `StreamSleeve` still carries its own copy of that block and should adopt the wearer) and `RAVEHolo` will for Metal hosts
 (not written yet), so a
 snapshot (`RAVESleeveSnapshot`: placed tiles with a transform, size, state, press and hover) is
 the whole contract between the rules and a renderer. Tile `target` values are stable for a

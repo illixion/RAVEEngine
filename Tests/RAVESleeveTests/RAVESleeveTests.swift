@@ -212,6 +212,17 @@ private func over(_ snapshot: RAVESleeveSnapshot, _ id: String, x: Float = 0, he
         #expect(page.columns == 4)
         #expect(RAVESleeveLayout(outer: [page]).problems().isEmpty)
     }
+
+    @Test func theMediaRemoteTakesAVolumeRow() {
+        let plain = RAVESleevePresets.mediaRemote()
+        let loud = RAVESleevePresets.mediaRemote(volume: true)
+        #expect(loud.rows.count == plain.rows.count + 1)
+        #expect(Array(loud.rows.dropLast()) == plain.rows)
+        #expect(loud.rows.last?.first?.id == RAVESleevePresets.MediaTile.volume)
+        #expect(loud.rows.last?.first?.control == .slider(RAVESleeveAction(RAVESleevePresets.MediaAction.volume)))
+        #expect(loud.columns == 4)
+        #expect(RAVESleeveLayout(outer: [loud]).problems().isEmpty)
+    }
 }
 
 @Suite struct RAVESleevePlacementTests {
