@@ -55,7 +55,7 @@ sits behind `RAVEHandInputProvider`, which returns `RAVENoHandInput` off-visionO
 | `RAVEInput` | Hand + controller sensing, pinch/joystick/palm geometry, binding tables, tracked controllers (PSVR2 Sense; Quest Touch over the LAN via Controller Bridge), physical mouse (`RAVEMouseSource`), the mouse-catcher rule for immersive spaces (`RAVEMouseCatcherRule`), a whole body from PoseHub's cameras (`RAVEBodyStreamSource`, see "Body stream") |
 | `RAVEDiagnostics` | Frame profiler, metric collector, feed gating, HUD views |
 | `RAVERig` | Skeleton geometry, humanoid inference, FABRIK, pose solving, leg stepping, jiggle bones (`JiggleBones`/`JiggleSpec`: secondary motion a character asks for), the procedural layers every body gets on a pose it owns (`BodyLayers`: the head turning to look, the tail carried, swung and simulated, the soft parts; one stack for a companion, a performer and an ambient character), a tracked performer driving a humanoid (`PerformerRig`, head + hands, mirrored or not, or placed as the performer's own body so its hands land on theirs, legs folded when they sit, legs walking from a `PerformerLowerBody`), and that lower body made up from the head (`PerformerGait`: steps in time with the head's bob; its pelvis and feet are tracker poses, meant for Longwave's PC VR too), and that lower body measured (`TrackedLegs`: planted feet pinned, gaps held, faded against the gait with `PerformerLowerBody.mix`) — shipping, see README |
-| `RAVEHolo` | In-world holographic UI for Metal hosts: SDF glyph atlas (CoreText, no font shipped), panel/gauge/text scene, Metal 4 renderer drawing into a pass the host owns. Shader source compiles at runtime (SwiftPM's CLI builds no `.metal`); `RAVEHOLO_SNAPSHOT=/x.png swift test --filter RAVEHolo` renders a sample panel to look at. Renderer is `@available(macOS 26)` (Metal 4) without raising the package floor. Also interactive: pinchable targets (Compositor Services tracking areas + a CPU ray hit-test), widgets/stack layout, and a palm anchor (`RAVEHoloPalmAnchor`, an alias of RAVEInput's `RAVEPalmAnchor`, shared with `RAVEPanel`) — see "RAVEHolo: interactive panels". Depends on `RAVEInput` for the anchor only. Consumers: LambdaVision (HEV HUD + developer palm debug panel), Oneiros (Metal-host wrist HUD) |
+| `RAVEHolo` | In-world holographic UI for Metal hosts: SDF glyph atlas (CoreText, no font shipped; grows on demand with any script, see "RAVEHolo: text in any script"), panel/gauge/text scene, Metal 4 renderer drawing into a pass the host owns. Shader source compiles at runtime (SwiftPM's CLI builds no `.metal`); `RAVEHOLO_SNAPSHOT=/x.png swift test --filter RAVEHolo` renders a sample panel to look at. Renderer is `@available(macOS 26)` (Metal 4) without raising the package floor. Also interactive: pinchable targets (Compositor Services tracking areas + a CPU ray hit-test), widgets/stack layout, and a palm anchor (`RAVEHoloPalmAnchor`, an alias of RAVEInput's `RAVEPalmAnchor`, shared with `RAVEPanel`) — see "RAVEHolo: interactive panels". Depends on `RAVEInput` for the anchor only. Consumers: LambdaVision (HEV HUD + developer palm debug panel), Oneiros (Metal-host wrist HUD) |
 | `RAVEPanel` | Any SwiftUI view as a panel in a RealityKit scene: chrome, the attachment hosting fix, world / palm / head-follow placing, and a visibility verdict to pause content by; also draws a `RAVESleeve` (`RAVESleevePanels`, `RAVESleeveHost`). Rules host-tested, entity half visionOS-only. Depends on `RAVEInput` for the palm anchor and on `RAVESleeve`. See "About `RAVEPanel`". Consumers: spatial-ai-character, Longwave |
 | `RAVESleeve` | A HUD worn on the forearm, replacing the palm-anchored panels: `RAVESleeveFrame` (the arm as a coordinate system, from the hand skeleton's `forearmWrist` / `forearmArm` joints), `RAVESleeveArmGate` (drops readings that could not be true), `RAVESleeveFollower` (one-euro filter: on the arm in motion, still at rest), `RAVESleeveSteadier` (steadies it by degrees as the other hand nears and at rest), `RAVESleeveLayout` (Codable pages of tiles on the outer and inner face: label, gauge, button, toggle, hold, slider, page, radial, dock, custom), `RAVESleeve` (faces that show as the arm turns, flat tile placement, presses from gaze + pinch and from a fingertip coming down through a tile, events), `RAVESleeveRadial` (a radial menu travel, a stick, gaze and touch all drive), docked panels, `RAVESleevePresets.mediaRemote`. Foundation + simd, host-tested, draws nothing. Depends on `RAVEInput`. See "About `RAVESleeve`". Consumers: none yet (planned: every app with an immersive space) |
 | `RAVESharedSpace` | Several apps in one immersive space as modules of one process: `RAVESpaceModule` (what an app implements: content under a root the host gives it), `RAVESpaceBroker` (open while anyone wants it), `RAVESpacePolicy` (the space's one immersion style, arm visibility and surroundings, from all members), `RAVESpatialServices` (one ARKit session), `RAVESpaceHost`/`RAVESpaceView` (per-module roots, taps routed to their module). Policy and broker host-tested. Consumers: Nexus, and spatial-ai-character as its module. See "About `RAVESharedSpace`" |
@@ -754,8 +754,8 @@ trails by.
 
 `RAVEHoloInteraction` (lock-guarded, for the isolation rule) records presses on the thread
 that receives them and gives the scene builder a 0…1 flash. `RAVEHoloLayout` is a vertical
-stack (title / row / gauge / sparkline / buttons / spacer) for debug readouts; labels are
-upper-cased because the default atlas is capitals only. Sizes in `RAVEHoloTheme` are for
+stack (title / row / gauge / sparkline / buttons / spacer) for debug readouts; text is set in
+capitals (locale-aware) as the HUD look, `RAVEHoloTheme.capitalises = false` keeps its case. Sizes in `RAVEHoloTheme` are for
 35–50 cm: buttons ≥ 2.2 cm tall so gaze lands on them. v1 is discrete controls only — a
 drag/slider needs the pinch's pose over time, which has not been tried.
 `RAVEHOLO_LAYOUT_SNAPSHOT=/x.png swift test --filter rendersADebugLayout` renders a sample
@@ -764,6 +764,37 @@ layout.
 **Unverified on device:** everything except what the probe proved (hover, pinch routing, no
 world tap behind the panel). The separate target pass, the anchor tuning and the layout
 sizes are Mac-tested only.
+
+### RAVEHolo: text in any script
+
+Until 2026-11-13 the atlas was `0-9A-Z%/:.-+·|<> ` and every other character drew as nothing,
+silently. Now `RAVEHoloFont` builds printable ASCII (lowercase included) and a little HUD
+punctuation up front, and adds any other character the first time a string asks for it:
+
+- **A glyph is a grapheme cluster shaped by CoreText as a line** (`CTLineCreateWithAttributedString`,
+  NFC first), so e + U+0301 draws as é and is the same dictionary key (Swift compares characters
+  by canonical equivalence). The font carries the system cascade list for
+  `Locale.preferredLanguages` (`CTFontCopyDefaultCascadeListForLanguages`), so scripts the DIN
+  faces lack (CJK, Hangul, Arabic) draw in a system face at the same size, and Han takes the
+  reader's regional form. Cyrillic and Greek come out condensed from the DIN family's own cover.
+- **A character nothing can draw** (shaping fell to `LastResort` or glyph 0) is logged once through
+  `DebugLogger` (subsystem `RAVEEngine`, category `HoloFont`, the scalars private) and advances half
+  an em, blank. A full atlas (`maxHeight`, 4096 texels) logs once the same way.
+- **Append-only shelf packing; glyph rectangles are texels**, not normalised UVs, and the shader
+  divides by the texture's size. A placed glyph never moves when the atlas doubles in height, so a
+  scene laid out before the growth still samples the right texels.
+- **The renderer keeps one atlas texture per slot** and brings that slot's up to the font's
+  `revision` at the start of `encode` (dirty rows only, `RAVEHoloFont.update(since:)`), so a frame in
+  flight never has its texture written under it. A taller atlas becomes new textures **when
+  `allocations` is read**: hosts must read it every frame after building the scene and before
+  `encode` (Oneiros and LambdaVision already do). Replaced textures stay in `allocations` for
+  `slots + 1` encodes. A glyph in rows the slot's texture lacks is left out for that one frame.
+- **Cost:** about 0.5 ms per CJK glyph in a release build (17 ms in debug), on whatever thread asks.
+  `prepare(_:)` warms a string off the render thread. Building the font itself should stay off the
+  render thread (both hosts do): it asks fontd for the cascade list, and once, during a full
+  `swift test` beside two big `xcodebuild`s, that XPC call stalled for minutes.
+- Emoji draw as a silhouette (an SDF of a colour bitmap); nothing asks for them.
+- `RAVEHOLO_FONT_SNAPSHOT=/x.png swift test --filter rendersMixedScripts` renders a line per script.
 
 ## How consumers use this
 

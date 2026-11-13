@@ -8,7 +8,20 @@ import simd
 /// amplification — and hands this an encoder that is already configured.
 /// This keeps the pipeline, the per-slot buffers and the glyph atlas. Every
 /// buffer and the atlas are in `allocations`; add them to the residency set
-/// the command buffer uses (Metal 4 does no automatic residency).
+/// the command buffer uses (Metal 4 does no automatic residency), **every
+/// frame, after building the scene and before `encode`**: the font adds
+/// glyphs as strings ask for them, and an atlas that grew taller becomes new
+/// textures the moment `allocations` is read.
+///
+/// The atlas is one texture per slot, brought up to the font's `revision` at
+/// the start of `encode` for that slot only, so a frame still in flight never
+/// has its texture written under it (the same premise as the per-slot
+/// buffers: the host does not reuse a slot until its frame is done). A glyph
+/// in rows the slot's texture does not have yet (the host read `allocations`
+/// before the scene grew the font) is left out for that one frame rather
+/// than drawn from texels that are not there.
+///
+/// Not thread-safe: one render thread owns it (`allocations` included).
 ///
 /// Metal 4 only: the package's macOS floor stays where the rest of the
 /// Engine needs it, so availability is marked here rather than raised.
@@ -72,7 +85,13 @@ public final class RAVEHoloRenderer {
     private let pipeline: MTLRenderPipelineState
     private let depthState: MTLDepthStencilState
     private let arguments: MTL4ArgumentTable
-    private let atlas: MTLTexture
+    private let device: MTLDevice
+    private var atlases: [MTLTexture]
+    /// Per slot: the font revision its texture holds, nil for a new blank one.
+    private var atlasRevisions: [Int?]
+    /// Textures replaced by taller ones, kept alive (and resident) until every
+    /// frame that may still sample them is done.
+    private var retired: [(texture: MTLTexture, encodesLeft: Int)] = []
     private let frameBuffer: MTLBuffer
     private let panelBuffer: MTLBuffer
     private let quadBuffer: MTLBuffer
@@ -120,19 +139,17 @@ public final class RAVEHoloRenderer {
         at.maxTextureBindCount = 1
         arguments = try device.makeArgumentTable(descriptor: at)
 
-        let td = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r8Unorm, width: font.width,
-                                                          height: font.height, mipmapped: false)
-        td.usage = .shaderRead
-        td.storageMode = .shared
-        guard let texture = device.makeTexture(descriptor: td) else { throw Error.texture }
-        font.pixels.withUnsafeBytes { raw in
-            texture.replace(region: MTLRegionMake2D(0, 0, font.width, font.height), mipmapLevel: 0,
-                            withBytes: raw.baseAddress!, bytesPerRow: font.width)
-        }
-        texture.label = "RAVEHolo.atlas"
-        atlas = texture
-
+        self.device = device
         let slots = configuration.slots
+        guard let whole = font.update(since: nil) else { throw Error.texture }
+        var textures: [MTLTexture] = []
+        for _ in 0..<slots {
+            guard let texture = Self.makeAtlas(device: device, whole) else { throw Error.texture }
+            textures.append(texture)
+        }
+        atlases = textures
+        atlasRevisions = Array(repeating: Optional(whole.revision), count: slots)
+
         guard let f = device.makeBuffer(length: Self.frameStride * slots, options: .storageModeShared),
               let p = device.makeBuffer(length: Self.panelStride * configuration.maxPanels * slots, options: .storageModeShared),
               let q = device.makeBuffer(length: Self.quadStride * configuration.maxQuads * slots, options: .storageModeShared)
@@ -167,8 +184,68 @@ public final class RAVEHoloRenderer {
     }
 
     /// Everything the draw touches, for the command buffer's residency set.
+    /// Read it every frame after building the scene: if the font grew taller,
+    /// this is where the taller atlas textures are made.
     public var allocations: [MTLAllocation] {
-        [atlas, frameBuffer, panelBuffer, quadBuffer] + (targetBuffer.map { [$0] } ?? [])
+        growAtlasesIfNeeded()
+        return atlases + retired.map(\.texture) + [frameBuffer, panelBuffer, quadBuffer]
+            + (targetBuffer.map { [$0] } ?? [])
+    }
+
+    /// New, blank textures at the font's height for every slot. Creating one
+    /// writes nothing a frame in flight reads; each is filled when its slot
+    /// next encodes.
+    private func growAtlasesIfNeeded() {
+        let height = font.height
+        for slot in atlases.indices where atlases[slot].height < height {
+            let td = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r8Unorm, width: font.width,
+                                                              height: height, mipmapped: false)
+            td.usage = .shaderRead
+            td.storageMode = .shared
+            guard let texture = device.makeTexture(descriptor: td) else { continue }
+            texture.label = "RAVEHolo.atlas"
+            retired.append((atlases[slot], configuration.slots + 1))
+            atlases[slot] = texture
+            atlasRevisions[slot] = nil
+        }
+    }
+
+    /// Bring slot `slot`'s atlas up to the font, as far as its height goes.
+    /// Its previous frame is done (the slot is being reused), so writing it
+    /// cannot race the GPU.
+    private func syncAtlas(slot: Int) {
+        retired = retired.compactMap { $0.encodesLeft > 1 ? ($0.texture, $0.encodesLeft - 1) : nil }
+        guard var update = font.update(since: atlasRevisions[slot]) else { return }
+        let texture = atlases[slot]
+        if update.rows.upperBound > texture.height {
+            let rows = update.rows.lowerBound..<min(update.rows.upperBound, texture.height)
+            update.pixels = Array(update.pixels.prefix(rows.count * update.width))
+            update.rows = rows
+            // Not caught up: the rest waits for the taller texture.
+            Self.write(update, into: texture)
+            return
+        }
+        Self.write(update, into: texture)
+        atlasRevisions[slot] = update.revision
+    }
+
+    private static func makeAtlas(device: MTLDevice, _ whole: RAVEHoloFont.AtlasUpdate) -> MTLTexture? {
+        let td = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r8Unorm, width: whole.width,
+                                                          height: whole.height, mipmapped: false)
+        td.usage = .shaderRead
+        td.storageMode = .shared
+        guard let texture = device.makeTexture(descriptor: td) else { return nil }
+        texture.label = "RAVEHolo.atlas"
+        write(whole, into: texture)
+        return texture
+    }
+
+    private static func write(_ update: RAVEHoloFont.AtlasUpdate, into texture: MTLTexture) {
+        guard !update.rows.isEmpty else { return }
+        update.pixels.withUnsafeBytes { raw in
+            texture.replace(region: MTLRegionMake2D(0, update.rows.lowerBound, update.width, update.rows.count),
+                            mipmapLevel: 0, withBytes: raw.baseAddress!, bytesPerRow: update.width)
+        }
     }
 
     /// Encode `scene` into a configured encoder. `viewProjections` are
@@ -178,6 +255,7 @@ public final class RAVEHoloRenderer {
                        viewProjections: [simd_float4x4], slot: Int, time: Float) {
         guard !scene.panels.isEmpty, let first = viewProjections.first else { return }
         let slot = slot % configuration.slots
+        syncAtlas(slot: slot)
 
         writeFrame(scene, viewProjections: viewProjections, first: first, slot: slot, time: time)
         let panelBase = slot * configuration.maxPanels
@@ -185,9 +263,11 @@ public final class RAVEHoloRenderer {
         let quads = (quadBuffer.contents() + quadBase * Self.quadStride)
             .bindMemory(to: QuadGPU.self, capacity: configuration.maxQuads)
         var quadCount = 0
+        let atlasHeight = Float(atlases[slot].height)
         for (pi, panel) in scene.panels.prefix(configuration.maxPanels).enumerated() {
             for q in panel.quads {
                 guard quadCount < configuration.maxQuads else { break }
+                if q.kind == .glyph, q.params.w > atlasHeight { continue }
                 quads[quadCount] = QuadGPU(rect: q.rect, params: q.params, color: q.color,
                                            panel: UInt32(pi), kind: q.kind.rawValue, pad0: 0, pad1: 0)
                 quadCount += 1
@@ -203,7 +283,7 @@ public final class RAVEHoloRenderer {
         arguments.setAddress(frameBuffer.gpuAddress + UInt64(slot * Self.frameStride), index: 0)
         arguments.setAddress(panelBuffer.gpuAddress + UInt64(panelBase * Self.panelStride), index: 1)
         arguments.setAddress(quadBuffer.gpuAddress + UInt64(quadBase * Self.quadStride), index: 2)
-        arguments.setTexture(atlas.gpuResourceID, index: 0)
+        arguments.setTexture(atlases[slot].gpuResourceID, index: 0)
         encoder.drawPrimitives(primitiveType: .triangle, vertexStart: 0, vertexCount: 6, instanceCount: quadCount)
         encoder.popDebugGroup()
     }

@@ -20,9 +20,11 @@ import simd
     }
 
     @Test func glyphRectanglesFitTheAtlas() {
-        for (c, g) in Self.font.glyphs where g.size.x > 0 {
-            #expect(g.uv.x >= 0 && g.uv.z <= 1 && g.uv.y >= 0 && g.uv.w <= 1, "\(c) outside the atlas")
-            #expect(g.uv.z > g.uv.x && g.uv.w > g.uv.y)
+        let font = Self.font
+        for (c, g) in font.glyphs where g.size.x > 0 {
+            #expect(g.texels.x >= 0 && g.texels.z <= Float(font.width) && g.texels.y >= 0
+                    && g.texels.w <= Float(font.height), "\(c) outside the atlas")
+            #expect(g.texels.z > g.texels.x && g.texels.w > g.texels.y)
         }
     }
 
@@ -30,12 +32,31 @@ import simd
     @Test func distanceFieldIsSignedAroundTheOutline() throws {
         let font = Self.font
         let g = try #require(font.glyphs["I"])
-        let x0 = Int(g.uv.x * Float(font.width)), x1 = Int(g.uv.z * Float(font.width))
-        let y0 = Int(g.uv.y * Float(font.height)), y1 = Int(g.uv.w * Float(font.height))
-        let centre = font.pixels[((y0 + y1) / 2) * font.width + (x0 + x1) / 2]
-        let corner = font.pixels[(y0 + 1) * font.width + x0 + 1]
-        #expect(centre > 160)
-        #expect(corner < 64)
+        #expect(centre(of: g, in: font) > 160)
+        #expect(corner(of: g, in: font) < 64)
+    }
+
+    func centre(of g: RAVEHoloFont.Glyph, in font: RAVEHoloFont) -> UInt8 {
+        let pixels = font.pixels
+        return pixels[((Int(g.texels.y) + Int(g.texels.w)) / 2) * font.width + (Int(g.texels.x) + Int(g.texels.z)) / 2]
+    }
+
+    func corner(of g: RAVEHoloFont.Glyph, in font: RAVEHoloFont) -> UInt8 {
+        font.pixels[(Int(g.texels.y) + 1) * font.width + Int(g.texels.x) + 1]
+    }
+
+    /// How much of a glyph's field is inside the outline: a glyph that drew
+    /// nothing has none.
+    func inkFraction(of g: RAVEHoloFont.Glyph, in font: RAVEHoloFont) -> Float {
+        let pixels = font.pixels
+        var inside = 0, total = 0
+        for y in Int(g.texels.y)..<Int(g.texels.w) {
+            for x in Int(g.texels.x)..<Int(g.texels.z) {
+                total += 1
+                if pixels[y * font.width + x] > 128 { inside += 1 }
+            }
+        }
+        return total == 0 ? 0 : Float(inside) / Float(total)
     }
 
     @Test func distanceFieldOfASquareMeasuresFromItsEdge() {
@@ -73,7 +94,7 @@ import simd
         let r = try RAVEHoloRenderer(device: device,
                                      configuration: .init(colorFormat: .rgba16Float, depthFormat: .depth32Float),
                                      font: Self.font)
-        #expect(r.allocations.count == 4)
+        #expect(r.allocations.count == 3 + r.configuration.slots)
     }
 }
 
@@ -156,27 +177,34 @@ import simd
         #expect(peak > 0.6)
 
         if let path = ProcessInfo.processInfo.environment["RAVEHOLO_SNAPSHOT"] {
-            var bytes = [UInt8](repeating: 255, count: w * h * 4)
-            for i in 0..<(w * h) {
-                for c in 0..<3 {
-                    let linear = max(0, min(1, rgba[i * 4 + c]))
-                    let srgb = linear <= 0.0031308 ? 12.92 * linear : 1.055 * pow(linear, 1 / 2.4) - 0.055
-                    bytes[i * 4 + c] = UInt8(srgb * 255)
-                }
+            Self.writePNG(rgba, width: w, height: h, to: path)
+        }
+    }
+
+    /// Linear RGBA (row 0 at the top) to an sRGB PNG, for looking at a render.
+    static func writePNG(_ rgba: [Float], width w: Int, height h: Int, to path: String) {
+        var bytes = [UInt8](repeating: 255, count: w * h * 4)
+        for i in 0..<(w * h) {
+            for c in 0..<3 {
+                let linear = max(0, min(1, rgba[i * 4 + c]))
+                let srgb = linear <= 0.0031308 ? 12.92 * linear : 1.055 * pow(linear, 1 / 2.4) - 0.055
+                bytes[i * 4 + c] = UInt8(srgb * 255)
             }
-            let ctx = CGContext(data: &bytes, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
-                                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
-            if let image = ctx?.makeImage(),
-               let dest = CGImageDestinationCreateWithURL(URL(fileURLWithPath: path) as CFURL, "public.png" as CFString, 1, nil) {
-                CGImageDestinationAddImage(dest, image, nil)
-                CGImageDestinationFinalize(dest)
-            }
+        }
+        let ctx = CGContext(data: &bytes, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
+        if let image = ctx?.makeImage(),
+           let dest = CGImageDestinationCreateWithURL(URL(fileURLWithPath: path) as CFURL, "public.png" as CFString, 1, nil) {
+            CGImageDestinationAddImage(dest, image, nil)
+            CGImageDestinationFinalize(dest)
         }
     }
 
     /// Renders `scene` orthographically over an 8.4 × 4.2 cm window onto
     /// black and returns linear RGBA, row 0 at the top. Nil without Metal 4.
-    func renderOnBlack(_ scene: RAVEHoloScene, width w: Int = 512) throws -> [Float]? {
+    func renderOnBlack(_ scene: RAVEHoloScene, width w: Int = 512,
+                       font: RAVEHoloFont = RAVEHoloTests.font,
+                       renderer existing: AnyObject? = nil) throws -> [Float]? {
         guard #available(macOS 26.0, *), let device = MTLCreateSystemDefaultDevice(),
               let queue = device.makeMTL4CommandQueue(), let commandBuffer = device.makeCommandBuffer(),
               let allocator = device.makeCommandAllocator() else { return nil }
@@ -189,10 +217,10 @@ import simd
         dd.storageMode = .private
         let color = try #require(device.makeTexture(descriptor: cd))
         let depth = try #require(device.makeTexture(descriptor: dd))
-        var holo = try RAVEHoloRenderer(device: device,
-                                        configuration: .init(colorFormat: .rgba16Float, depthFormat: .depth32Float,
-                                                             maxViewCount: 1, slots: 1),
-                                        font: RAVEHoloTests.font)
+        let holo = try (existing as? RAVEHoloRenderer) ?? RAVEHoloRenderer(device: device,
+                                                    configuration: .init(colorFormat: .rgba16Float, depthFormat: .depth32Float,
+                                                                         maxViewCount: 1, slots: 1),
+                                                    font: font)
         holo.style.flickerDepth = 0   // flat light, so pixels compare exactly
         holo.style.scanlineDepth = 0
         var vp = matrix_identity_float4x4

@@ -130,7 +130,9 @@ enum RAVEHoloShaders {
             break;
         }
         default: {  // glyph (SDF, 0.5 on the outline)
-            const float d = atlas.sample(linear, in.uv).r - 0.5;
+            // uv is in texels, so a glyph keeps its place when the atlas grows.
+            const float2 size = float2(atlas.get_width(), atlas.get_height());
+            const float d = atlas.sample(linear, in.uv / size).r - 0.5;
             const float w = max(fwidth(d), 1e-4);
             coverage = smoothstep(-w, w, d);
             glow = smoothstep(-0.30, 0.0, d) * 0.45;

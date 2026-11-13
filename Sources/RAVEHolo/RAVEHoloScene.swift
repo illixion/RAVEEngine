@@ -24,7 +24,8 @@ public struct RAVEHoloQuad: Sendable, Equatable {
         /// (0 = continuous), `params.z` = gap between segments (m), `params.w` =
         /// corner radius (m) of the gauge, or of each segment when segmented.
         case bar = 2
-        /// SDF glyph; `params` = atlas rectangle (u0, v0, u1, v1).
+        /// SDF glyph; `params` = atlas rectangle in texels (x0, y0, x1, y1),
+        /// y down (`RAVEHoloFont.Glyph.texels`).
         case glyph = 3
     }
     public var kind: Kind
@@ -80,26 +81,28 @@ public struct RAVEHoloPanel: Sendable {
 
     /// Lay out `text` on the baseline at `y`, capitals `capHeight` metres
     /// tall, anchored at `x` by `alignment`. Returns the laid-out width (m).
+    /// Characters the atlas lacks are added to it first (`RAVEHoloFont`).
     @discardableResult
     public mutating func text(_ text: String, font: RAVEHoloFont, x: Float, y: Float,
                               capHeight: Float, alignment: Alignment = .leading,
                               tracking: Float = 0, color: SIMD4<Float>) -> Float {
         let em = capHeight / max(font.capHeight, 0.01)
         let trackingEm = tracking / em
-        let width = (font.advance(of: text) + trackingEm * Float(max(0, text.count - 1))) * em
+        let glyphs = font.glyphs(for: text)
+        let advance = glyphs.reduce(0) { $0 + $1.advance }
+        let width = (advance + trackingEm * Float(max(0, glyphs.count - 1))) * em
         var pen: Float
         switch alignment {
         case .leading: pen = x
         case .center: pen = x - width / 2
         case .trailing: pen = x - width
         }
-        for character in text {
-            guard let g = font.glyphs[character] else { pen += 0.25 * em; continue }
+        for g in glyphs {
             if g.size.x > 0 {
                 quads.append(RAVEHoloQuad(kind: .glyph,
                                           rect: SIMD4(pen + g.origin.x * em, y + g.origin.y * em,
                                                       g.size.x * em, g.size.y * em),
-                                          params: g.uv, color: color))
+                                          params: g.texels, color: color))
             }
             pen += (g.advance + trackingEm) * em
         }

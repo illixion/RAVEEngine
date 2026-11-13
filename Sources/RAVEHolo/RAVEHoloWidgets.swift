@@ -28,8 +28,17 @@ public struct RAVEHoloTheme: Sendable, Equatable {
     public var gaugeHeight: Float = 0.0028
     /// Letter spacing for labels and titles.
     public var tracking: Float = 0.0006
+    /// Set labels, titles and values in capitals (the HUD look). The atlas
+    /// draws any case and script; this is a style, not a limit.
+    public var capitalises = true
 
     public init() {}
+
+    /// `text` as this theme sets it: capitals in the user's locale (so a
+    /// Turkish i keeps its dot) when `capitalises`, else unchanged.
+    public func cased(_ text: String) -> String {
+        capitalises ? text.uppercased(with: .current) : text
+    }
 
     /// The HEV amber look.
     public static let amber = RAVEHoloTheme()
@@ -50,7 +59,7 @@ public extension RAVEHoloPanel {
         frame(x: x, y: y, width: width, height: height, corner: corner, line: theme.line * 1.5,
               color: SIMD4(theme.accent, isOn ? 0.95 : 0.7))
         let cap = min(theme.buttonCap, height * 0.36)
-        text(label.uppercased(), font: font, x: x + width / 2, y: y + (height - cap) / 2, capHeight: cap,
+        text(theme.cased(label), font: font, x: x + width / 2, y: y + (height - cap) / 2, capHeight: cap,
              alignment: .center, tracking: theme.tracking, color: SIMD4(isOn ? theme.onLabel : theme.accent, 1))
         target(id, x: x, y: y, width: width, height: height, corner: corner)
     }
@@ -86,8 +95,8 @@ public extension RAVEHoloPanel {
 ///
 /// The panel's origin is the card's centre (as for any `RAVEHoloPanel`);
 /// `height(font:)` tells the host how tall it will be, e.g. to rest its
-/// bottom edge on an anchor. Labels are upper-cased: the default glyph atlas
-/// carries capitals only.
+/// bottom edge on an anchor. Text is set in capitals unless the theme's
+/// `capitalises` is off.
 public struct RAVEHoloLayout: Sendable {
     public struct Button: Sendable, Equatable {
         public var id: UInt64
@@ -155,19 +164,19 @@ public struct RAVEHoloLayout: Sendable {
             let x0 = left + theme.padding, x1 = right - theme.padding
             switch item {
             case let .title(text):
-                p.text(text.uppercased(), font: font, x: x0, y: bottom, capHeight: theme.titleCap,
+                p.text(theme.cased(text), font: font, x: x0, y: bottom, capHeight: theme.titleCap,
                        tracking: theme.tracking, color: SIMD4(theme.accent, 1))
             case let .row(name, value, warn):
-                p.text(name.uppercased(), font: font, x: x0, y: bottom, capHeight: theme.labelCap,
+                p.text(theme.cased(name), font: font, x: x0, y: bottom, capHeight: theme.labelCap,
                        tracking: theme.tracking, color: label)
-                p.text(value.uppercased(), font: font, x: x1, y: bottom, capHeight: theme.valueCap,
+                p.text(theme.cased(value), font: font, x: x1, y: bottom, capHeight: theme.valueCap,
                        alignment: .trailing, color: SIMD4(warn ? theme.warning : theme.accent, 1))
             case let .gauge(name, value, fraction, segments, warn):
                 let lineY = bottom + theme.gaugeHeight + theme.spacing
                 let colour = warn ? theme.warning : theme.accent
-                p.text(name.uppercased(), font: font, x: x0, y: lineY, capHeight: theme.labelCap,
+                p.text(theme.cased(name), font: font, x: x0, y: lineY, capHeight: theme.labelCap,
                        tracking: theme.tracking, color: label)
-                p.text(value.uppercased(), font: font, x: x1, y: lineY, capHeight: theme.valueCap,
+                p.text(theme.cased(value), font: font, x: x1, y: lineY, capHeight: theme.valueCap,
                        alignment: .trailing, color: SIMD4(colour, 1))
                 p.bar(x: x0, y: bottom, width: inner, height: theme.gaugeHeight, fraction: fraction,
                       segments: segments, gap: segments > 0 ? 0.0007 : 0, corner: theme.gaugeHeight / 2,
