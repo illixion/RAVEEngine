@@ -90,6 +90,19 @@ import simd
         #expect(events.contains(.patted(hand: 1)))
     }
 
+    @Test func tappingTheTopOfTheHeadIsAPatAndOnlyOneTouch() {
+        var body = layers()
+        // Down onto the head and off it again, twice a second: the hand
+        // leaves the head between taps, as a real one does.
+        let path = (0..<180).map { i -> SIMD3<Float>? in
+            let t = Float(i) / 90
+            return SIMD3(0, 1.75 + 0.09 + 0.13 + 0.04 + 0.02 * sin(t * 2 * .pi * 2), 0)
+        }
+        let events = run(&body, path)
+        #expect(events.contains(.patted(hand: 1)))
+        #expect(events.filter { $0 == .touched(hand: 1, part: .head) }.count == 1)
+    }
+
     @Test func leavingTheBodyIsAReleaseAndAnArmIsAnArm() {
         var body = layers()
         var path: [SIMD3<Float>?] = Array(repeating: SIMD3(0.2, 1.4, 0.06), count: 10)

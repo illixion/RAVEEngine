@@ -461,3 +461,17 @@ private extension JiggleSpec {
         return copy
     }
 }
+
+@Suite struct JiggleSpecFileTests {
+    @Test func aFileCanNameAPresetAndChangeOneField() throws {
+        let json = #"[{"joint": "Tail_1", "preset": "tail", "chainLength": 5, "gravity": 0.12}, {"joint": "Cheek_L", "preset": "softSpring"}]"#
+        let specs = try JSONDecoder().decode([JiggleSpec].self, from: Data(json.utf8))
+        var tail = JiggleSpec.tail("Tail_1", chainLength: 5)
+        tail.gravity = 0.12
+        #expect(specs[0] == tail)
+        let spring = JiggleSpec.softSpring("Cheek_L")
+        #expect(specs[1] == spring)
+        let unknown = Data(#"{"joint": "X", "preset": "nope"}"#.utf8)
+        #expect(throws: DecodingError.self) { try JSONDecoder().decode(JiggleSpec.self, from: unknown) }
+    }
+}

@@ -159,13 +159,39 @@ extension JiggleSpec: Codable {
         case joint, linked, motion, chainLength, frequency, damping, gravity, maxAngle, maxOffset
         case carry, radius, tip, weight, tipFrequencyScale
     }
+    /// Read, never written: a file may start from a preset.
+    private enum PresetKey: String, CodingKey { case preset }
+
+    /// The presets by name, for a character's file: `softSwing`,
+    /// `softSpring`, `heavySpring`, `ear`, `hair`, `tail`.
+    public static func preset(_ name: String, joint: String, chainLength: Int = 1) -> JiggleSpec? {
+        switch name {
+        case "softSwing": softSwing(joint)
+        case "softSpring": softSpring(joint)
+        case "heavySpring": heavySpring(joint)
+        case "ear": ear(joint, chainLength: chainLength)
+        case "hair": hair(joint, chainLength: chainLength)
+        case "tail": tail(joint, chainLength: chainLength)
+        default: nil
+        }
+    }
 
     /// Everything but `joint` is optional, defaulting as the initialiser
-    /// does, so a character's file only says what it changes.
+    /// does, or as `preset` does when one is named, so a character's file
+    /// only says what it changes.
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        let base = JiggleSpec(try c.decodeIfPresent(Motion.self, forKey: .motion) ?? .swing,
-                              joint: try c.decode(String.self, forKey: .joint))
+        let joint = try c.decode(String.self, forKey: .joint)
+        let chain = try c.decodeIfPresent(Int.self, forKey: .chainLength) ?? 1
+        var base = JiggleSpec(try c.decodeIfPresent(Motion.self, forKey: .motion) ?? .swing, joint: joint)
+        let named = try decoder.container(keyedBy: PresetKey.self)
+        if let name = try named.decodeIfPresent(String.self, forKey: .preset) {
+            guard let preset = Self.preset(name, joint: joint, chainLength: chain) else {
+                throw DecodingError.dataCorruptedError(forKey: .preset, in: named,
+                                                       debugDescription: "no jiggle preset called \(name)")
+            }
+            base = preset
+        }
         self = base
         linked = try c.decodeIfPresent([String].self, forKey: .linked) ?? base.linked
         chainLength = max(1, try c.decodeIfPresent(Int.self, forKey: .chainLength) ?? base.chainLength)

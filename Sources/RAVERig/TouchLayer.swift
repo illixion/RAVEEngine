@@ -59,6 +59,13 @@ public struct TouchLayer: Sendable {
     public var patTravel: Float = 0.06
     /// Seconds between two push events from one hand.
     public var pushRepeat: Float = 0.4
+    /// Seconds a hand may lift off and still be the same touch: a pat comes
+    /// and goes, and a hand resting on a moving body loses it for a frame.
+    public var liftGrace: Float = 0.35
+    /// Touch-downs on top of the head within `patWindow` seconds that make a
+    /// pat, for a hand that taps rather than strokes.
+    public var patTaps = 2
+    public var patWindow: Float = 1.5
 
     public private(set) var events: [Event] = []
     /// What each hand is touching, by hand id.
@@ -83,6 +90,10 @@ public struct TouchLayer: Sendable {
         var patTurns = 0
         var lastVertical: Float = 0
         var sincePat: Float = 10
+        /// Seconds since the hand was last in contact; zero while it is.
+        var lifted: Float = 0
+        /// Touch-downs on top of the head, seconds ago.
+        var taps: [Float] = []
     }
 
     private var lastHands: [Int: SIMD3<Float>] = [:]
@@ -173,8 +184,18 @@ public struct TouchLayer: Sendable {
                 }
             }
             guard let best else {
-                if let gone = contacts.removeValue(forKey: hand.id) {
-                    events.append(.released(hand: hand.id, part: gone.part))
+                if var contact = contacts[hand.id] {
+                    // Lifted: the same touch for a moment, in case it comes
+                    // straight back down.
+                    contact.lifted += dt
+                    contact.sincePat += dt
+                    contact.taps = contact.taps.map { $0 + dt }
+                    if contact.lifted > liftGrace {
+                        contacts[hand.id] = nil
+                        events.append(.released(hand: hand.id, part: contact.part))
+                    } else {
+                        contacts[hand.id] = contact
+                    }
                 }
                 continue
             }
@@ -185,13 +206,16 @@ public struct TouchLayer: Sendable {
             let into = min(-simd_dot(velocity, best.normal), -simd_dot(handMoving, best.normal))
             var contact = contacts[hand.id] ?? Contact(part: best.part, since: 0, point: best.point, normal: best.normal)
             let isNew = contacts[hand.id] == nil
+            let cameBack = !isNew && contact.lifted > 0
             if !isNew && contact.part != best.part {
                 // Slid from one part to another: the same touch, a new place.
                 contact.part = best.part
             }
+            contact.lifted = 0
             contact.since += dt
             contact.sincePush += dt
             contact.sincePat += dt
+            contact.taps = contact.taps.map { $0 + dt }.filter { $0 <= patWindow }
             contact.point = best.point
             contact.normal = best.normal
 
@@ -208,7 +232,16 @@ public struct TouchLayer: Sendable {
                 events.append(.touched(hand: hand.id, part: best.part))
             }
 
-            // A pat: a hand on top of the head, going up and down.
+            // A pat: a hand on top of the head that taps it, or that stays
+            // on it and goes up and down.
+            if best.part == .head, best.normal.y > 0.4, isNew || cameBack {
+                contact.taps.append(0)
+                if contact.taps.count >= patTaps, contact.sincePat > 1 {
+                    events.append(.patted(hand: hand.id))
+                    contact.taps = []
+                    contact.sincePat = 0
+                }
+            }
             if best.part == .head, best.normal.y > 0.4 {
                 let vertical = velocity.y
                 contact.patTravel += abs(vertical) * dt
