@@ -23,17 +23,30 @@ public struct RAVEHoloTarget: Sendable, Equatable {
     /// Centre-origin panel metres: (min x, min y, width, height).
     public var rect: SIMD4<Float>
     public var corner: Float
+    /// A ring sector instead of the rectangle, round the rect's centre:
+    /// start and end turns (clockwise from 12 o'clock), inner and outer
+    /// radius. A radial menu's wedges overlap as rectangles.
+    public var wedge: SIMD4<Float>?
 
-    public init(id: UInt64, rect: SIMD4<Float>, corner: Float = 0) {
+    public init(id: UInt64, rect: SIMD4<Float>, corner: Float = 0, wedge: SIMD4<Float>? = nil) {
         precondition(id != 0, "RAVEHoloTarget id 0 is reserved")
         self.id = id
         self.rect = rect
         self.corner = corner
+        self.wedge = wedge
     }
 
-    /// Whether a panel-local point (metres) is inside the rounded rectangle.
+    /// Whether a panel-local point (metres) is inside the target's shape.
     public func contains(_ p: SIMD2<Float>) -> Bool {
         let half = SIMD2(rect.z, rect.w) * 0.5
+        if let wedge {
+            let c = p - (SIMD2(rect.x, rect.y) + half)
+            let r = simd_length(c)
+            guard r >= wedge.z, r <= wedge.w else { return false }
+            var t = atan2(c.x, c.y) / (2 * .pi)
+            if t < 0 { t += 1 }
+            return t >= wedge.x && t <= wedge.y
+        }
         let q = abs(p - (SIMD2(rect.x, rect.y) + half)) - half + corner
         let d = simd_length(simd_max(q, .zero)) + min(max(q.x, q.y), 0) - corner
         return d <= 0
@@ -45,6 +58,14 @@ public extension RAVEHoloPanel {
     /// `button`, which does both).
     mutating func target(_ id: UInt64, x: Float, y: Float, width: Float, height: Float, corner: Float = 0) {
         targets.append(RAVEHoloTarget(id: id, rect: SIMD4(x, y, width, height), corner: corner))
+    }
+
+    /// Register a ring-sector target (a radial menu's wedge), the shape of
+    /// `wedge(centre:startTurns:endTurns:inner:outer:color:)`.
+    mutating func wedgeTarget(_ id: UInt64, centre: SIMD2<Float> = .zero, startTurns: Float, endTurns: Float,
+                              inner: Float, outer: Float) {
+        targets.append(RAVEHoloTarget(id: id, rect: SIMD4(centre.x - outer, centre.y - outer, outer * 2, outer * 2),
+                                      wedge: SIMD4(startTurns, endTurns, inner, outer)))
     }
 
     /// The target under a panel-local point, the last-added winning where

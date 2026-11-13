@@ -125,3 +125,24 @@ public struct RAVESleeveSteadier: Sendable {
                                  derivativeCutoff: ordinary.derivativeCutoff)
     }
 }
+
+/// The follower's filters for a sleeve worn on a tracked arm, and how far
+/// the steadier calms them: the values worn on a Vision Pro (2026-11-12), one
+/// copy for both renderers' hosts (`RAVESleeveWearer`, `RAVEHoloSleeveHost`).
+public struct RAVESleeveWornFilters: Sendable, Equatable {
+    /// With no steadying: quicker than `RAVEOneEuroFilter.Tuning.position` /
+    /// `.direction`, since the steadier does the calming.
+    public var position = RAVEOneEuroFilter.Tuning(minCutoff: 4, beta: 150)
+    public var direction = RAVEOneEuroFilter.Tuning(minCutoff: 4, beta: 30)
+    /// The filters' speed gains at full calm.
+    public var positionCalmGain: Float = 15
+    public var directionCalmGain: Float = 3
+
+    public init() {}
+
+    /// Tune `follower` for the steadier's calm.
+    public func apply(_ steadier: RAVESleeveSteadier, to follower: inout RAVESleeveFollower) {
+        follower.position = steadier.tuned(position, calmGain: positionCalmGain)
+        follower.direction = steadier.tuned(direction, calmGain: directionCalmGain)
+    }
+}

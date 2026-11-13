@@ -64,13 +64,32 @@ enum RAVEHoloShaders {
         return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - r;
     }
 
+    // Distance (m) outside a ring sector round the origin: w = start and end
+    // turns clockwise from 12 o'clock, inner and outer radius. `gap` keeps
+    // neighbours apart. The angular part is measured along the arc at the
+    // point's radius, which is close enough for a sector of a few cm.
+    static float wedgeDistance(float2 c, float4 w, float gap)
+    {
+        const float r = length(c);
+        const float t = atan2(c.x, c.y) / 6.2831853;
+        const float mid = (w.x + w.y) * 0.5, halfSpan = (w.y - w.x) * 0.5;
+        const float dt = abs(fract(t - mid + 0.5) - 0.5);
+        const float dAng = (dt - halfSpan) * 6.2831853 * max(r, 1e-5);
+        const float dRad = max(w.z - r, r - w.w);
+        return max(dAng, dRad) + gap * 0.5;
+    }
+
     // Tracking areas: each target writes its area's render value (pad0).
     fragment uint holoTargetFragment(HoloVaryings in [[stage_in]],
                                      const device HoloQuadGPU *quads [[buffer(2)]])
     {
         const HoloQuadGPU q = quads[in.quad];
         const float2 half_ = q.rect.zw * 0.5;
-        if (roundedBox(in.inQuad - half_, half_, q.params.x) > 0.0) discard_fragment();
+        if (q.kind == 4) {
+            if (wedgeDistance(in.inQuad - half_, q.params, 0.0) > 0.0) discard_fragment();
+        } else if (roundedBox(in.inQuad - half_, half_, q.params.x) > 0.0) {
+            discard_fragment();
+        }
         return q.pad0;
     }
 
@@ -127,6 +146,11 @@ enum RAVEHoloShaders {
             }
             coverage = inSeg * lit;
             glow = inSeg * lit * 0.15;
+            break;
+        }
+        case 4: {   // wedge
+            const float d = wedgeDistance(p, q.params, 0.0015);
+            coverage = 1.0 - smoothstep(-aa, aa, d);
             break;
         }
         default: {  // glyph (SDF, 0.5 on the outline)

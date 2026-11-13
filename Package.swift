@@ -56,10 +56,13 @@ let package = Package(
         // so this is how an immersive Metal app gets hand- and object-anchored
         // readouts). Layout and the glyph atlas are CPU-side and host-tested;
         // the renderer compiles its shader source at runtime.
-        // Depends on RAVEInput for the palm anchor alone (`RAVEPalmAnchor`,
-        // re-exported under its old name); the renderer and layout name no
+        // Depends on RAVEInput for the palm anchor (`RAVEPalmAnchor`,
+        // re-exported under its old name) and on RAVESleeve for the sleeve it
+        // draws for Metal hosts (`RAVEHoloSleeve`, the counterpart of
+        // RAVEPanel's `RAVESleevePanels`); the renderer and layout name no
         // input type. Logs (a character no font draws) through DebugLog.
-        .target(name: "RAVEHolo", dependencies: ["RAVEInput", .product(name: "DebugLog", package: "DebugTrace")]),
+        .target(name: "RAVEHolo", dependencies: ["RAVEInput", "RAVESleeve",
+                                                 .product(name: "DebugLog", package: "DebugTrace")]),
         .testTarget(name: "RAVEHoloTests", dependencies: ["RAVEHolo", "RAVEInput"]),
         // Any SwiftUI view as a panel in a RealityKit scene: its chrome, the
         // attachment hosting fix, placing it in the world, over a palm or

@@ -27,6 +27,10 @@ public struct RAVEHoloQuad: Sendable, Equatable {
         /// SDF glyph; `params` = atlas rectangle in texels (x0, y0, x1, y1),
         /// y down (`RAVEHoloFont.Glyph.texels`).
         case glyph = 3
+        /// A ring sector round the rect's centre (a radial menu's wedge);
+        /// `params` = start and end, clockwise turns from 12 o'clock, then
+        /// inner and outer radius (m). Neighbours keep a 1.5 mm gap.
+        case wedge = 4
     }
     public var kind: Kind
     /// Centre-origin panel metres: (min x, min y, width, height).
@@ -77,6 +81,14 @@ public struct RAVEHoloPanel: Sendable {
         quads.append(RAVEHoloQuad(kind: .bar, rect: SIMD4(x, y, width, height),
                                   params: SIMD4(max(0, min(1, fraction)), Float(segments), gap, max(0, corner)),
                                   color: color))
+    }
+
+    /// A ring sector centred on `centre` (panel metres): turns run clockwise
+    /// from 12 o'clock, as `RAVESleeveRadialWedge`'s do.
+    public mutating func wedge(centre: SIMD2<Float> = .zero, startTurns: Float, endTurns: Float,
+                               inner: Float, outer: Float, color: SIMD4<Float>) {
+        quads.append(RAVEHoloQuad(kind: .wedge, rect: SIMD4(centre.x - outer, centre.y - outer, outer * 2, outer * 2),
+                                  params: SIMD4(startTurns, endTurns, inner, outer), color: color))
     }
 
     /// Lay out `text` on the baseline at `y`, capitals `capHeight` metres

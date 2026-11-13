@@ -310,8 +310,9 @@ public final class RAVEHoloRenderer {
         for (pi, panel) in scene.panels.prefix(configuration.maxPanels).enumerated() where panel.opacity > 0.01 {
             for t in panel.targets {
                 guard count < configuration.maxTargets, let value = renderValues[t.id], value != 0 else { continue }
-                out[count] = QuadGPU(rect: t.rect, params: SIMD4(t.corner, 0, 0, 0), color: .zero,
-                                     panel: UInt32(pi), kind: 0, pad0: value, pad1: 0)
+                out[count] = QuadGPU(rect: t.rect, params: t.wedge ?? SIMD4(t.corner, 0, 0, 0), color: .zero,
+                                     panel: UInt32(pi), kind: t.wedge == nil ? 0 : RAVEHoloQuad.Kind.wedge.rawValue,
+                                     pad0: value, pad1: 0)
                 count += 1
             }
         }

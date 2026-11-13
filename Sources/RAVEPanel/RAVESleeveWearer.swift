@@ -22,14 +22,13 @@ import simd
 @MainActor
 public final class RAVESleeveWearer {
     public struct Tuning: Sendable {
-        /// The follower's filters with no steadying, as worn: quicker than
-        /// `RAVEOneEuroFilter.Tuning.position` / `.direction`, since the
-        /// steadier does the calming.
-        public var position = RAVEOneEuroFilter.Tuning(minCutoff: 4, beta: 150)
-        public var direction = RAVEOneEuroFilter.Tuning(minCutoff: 4, beta: 30)
-        /// The filters' speed gains at full calm.
-        public var positionCalmGain: Float = 15
-        public var directionCalmGain: Float = 3
+        /// The follower's filters with no steadying, as worn, and their speed
+        /// gains at full calm (`RAVESleeveWornFilters`, shared with
+        /// RAVEHolo's `RAVEHoloSleeveHost`).
+        public var position = RAVESleeveWornFilters().position
+        public var direction = RAVESleeveWornFilters().direction
+        public var positionCalmGain = RAVESleeveWornFilters().positionCalmGain
+        public var directionCalmGain = RAVESleeveWornFilters().directionCalmGain
         /// Hang the tiles off RealityKit's anchor for the wrist joint
         /// (`RAVESleevePanels.anchor(to:)`); off, they are posed in the world.
         public var anchorsToWrist = true

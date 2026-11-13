@@ -2,6 +2,11 @@ import CoreGraphics
 import CoreText
 import DebugLog
 import Foundation
+#if canImport(UIKit)
+import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// A signed-distance-field glyph atlas for in-world holographic text.
 ///
@@ -93,6 +98,8 @@ public final class RAVEHoloFont: @unchecked Sendable {
         var pixels: [UInt8]
         var glyphs: [Character: Glyph] = [:]
         var undrawable: Set<Character> = []
+        var symbols: [String: Glyph] = [:]
+        var missingSymbols: Set<String> = []
         var shelves: [Shelf] = []
         var nextShelfY = 1
         var revision = 0
@@ -166,6 +173,37 @@ public final class RAVEHoloFont: @unchecked Sendable {
         glyphs(for: text).reduce(0) { $0 + $1.advance }
     }
 
+    /// An SF Symbol (the icon keys a sleeve layout carries) as a glyph in the
+    /// same atlas: as tall as a capital, centred on the capitals' middle, so
+    /// it sits in a line of text. Nil when the system has no symbol of that
+    /// name (logged once).
+    public func symbol(_ name: String) -> Glyph? {
+        let known: Glyph?? = lock.withLock {
+            if let g = state.symbols[name] { return .some(g) }
+            return state.missingSymbols.contains(name) ? .some(nil) : nil
+        }
+        if let known { return known }
+        guard let raster = rasteriseSymbol(name) else {
+            let first = lock.withLock { state.missingSymbols.insert(name).inserted }
+            if first { log.warning("RAVEHoloFont: no SF Symbol named \(name); its tile shows the label") }
+            return nil
+        }
+        var full = false
+        let glyph: Glyph? = lock.withLock {
+            if let g = state.symbols[name] { return g }
+            guard let g = store(raster) else {
+                if !state.loggedFull { state.loggedFull = true; full = true }
+                return nil
+            }
+            state.symbols[name] = g
+            return g
+        }
+        if full {
+            log.warning("RAVEHoloFont: atlas full at \(width, privacy: .public)×\(maxHeight, privacy: .public); new glyphs show blank")
+        }
+        return glyph
+    }
+
     /// The atlas as it differs from `revision` (nil: nothing to upload). Pass
     /// nil for the whole atlas.
     public func update(since revision: Int?) -> AtlasUpdate? {
@@ -202,32 +240,17 @@ public final class RAVEHoloFont: @unchecked Sendable {
         var newlyUndrawable: [Character] = []
         var atlasFull = false
         let result: [Glyph] = lock.withLock {
-            var lo = Int.max, hi = 0
             for r in rasters where state.glyphs[r.character] == nil {
-                var glyph = r.glyph
                 if r.undrawable {
                     state.undrawable.insert(r.character)
                     newlyUndrawable.append(r.character)
-                } else if r.w > 0 {
-                    guard let (px, py) = place(width: r.w, height: r.h) else {
-                        if !state.loggedFull { state.loggedFull = true; atlasFull = true }
-                        continue   // not stored: tried again if the atlas ever has room
-                    }
-                    for row in 0..<r.h {
-                        // The raster is bottom-up (CoreGraphics); the atlas is top-down.
-                        let src = (r.h - 1 - row) * r.w
-                        let dst = (py + row) * width + px
-                        state.pixels.replaceSubrange(dst..<(dst + r.w), with: r.field[src..<(src + r.w)])
-                    }
-                    glyph.texels = SIMD4(Float(px), Float(py), Float(px + r.w), Float(py + r.h))
-                    lo = min(lo, py); hi = max(hi, py + r.h)
+                    state.glyphs[r.character] = r.glyph
+                } else if let glyph = store(r) {
+                    state.glyphs[r.character] = glyph
+                } else {
+                    // Not stored: tried again if the atlas ever has room.
+                    if !state.loggedFull { state.loggedFull = true; atlasFull = true }
                 }
-                state.glyphs[r.character] = glyph
-            }
-            if hi > lo {
-                state.revision += 1
-                state.history.append((state.revision, lo..<hi))
-                if state.history.count > 64 { state.history.removeFirst(state.history.count - 64) }
             }
             return characters.map { state.glyphs[$0] ?? Self.blank }
         }
@@ -242,6 +265,89 @@ public final class RAVEHoloFont: @unchecked Sendable {
     }
 
     private static let blank = Glyph(advance: blankAdvance, origin: .zero, size: .zero, texels: .zero)
+
+    /// Pack a raster into the atlas and return its glyph (unchanged for one
+    /// with no ink), nil when the atlas is full. Caller holds the lock.
+    private func store(_ r: Raster) -> Glyph? {
+        var glyph = r.glyph
+        guard r.w > 0 else { return glyph }
+        guard let (px, py) = place(width: r.w, height: r.h) else { return nil }
+        for row in 0..<r.h {
+            // The raster is bottom-up (CoreGraphics); the atlas is top-down.
+            let src = (r.h - 1 - row) * r.w
+            let dst = (py + row) * width + px
+            state.pixels.replaceSubrange(dst..<(dst + r.w), with: r.field[src..<(src + r.w)])
+        }
+        glyph.texels = SIMD4(Float(px), Float(py), Float(px + r.w), Float(py + r.h))
+        state.revision += 1
+        state.history.append((state.revision, py..<(py + r.h)))
+        if state.history.count > 256 { state.history.removeFirst(state.history.count - 256) }
+        return glyph
+    }
+
+    /// An SF Symbol drawn as coverage, then a distance field. The symbol's
+    /// point size makes it about a capital tall.
+    private func rasteriseSymbol(_ name: String) -> Raster? {
+        let em = Float(emPixels)
+        let pointSize = CGFloat(capHeight * em / 0.72)
+        guard let (image, size) = Self.symbolImage(name, pointSize: pointSize) else { return nil }
+        let iw = Int(ceil(size.width)), ih = Int(ceil(size.height))
+        guard iw > 0, ih > 0 else { return nil }
+        let w = iw + spread * 2, h = ih + spread * 2
+        // Four times over, then averaged down: a symbol's thin strokes
+        // thresholded at one pixel come out stepped when the field is
+        // magnified (text's thick DIN strokes do not need it).
+        let k = 4, kw = w * k, kh = h * k
+        var coverage = [UInt8](repeating: 0, count: kw * kh)
+        coverage.withUnsafeMutableBytes { raw in
+            guard let ctx = CGContext(data: raw.baseAddress, width: kw, height: kh, bitsPerComponent: 8,
+                                      bytesPerRow: kw, space: CGColorSpaceCreateDeviceGray(),
+                                      bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue) else { return }
+            ctx.interpolationQuality = .high
+            ctx.draw(image, in: CGRect(x: CGFloat(spread * k), y: CGFloat(spread * k),
+                                       width: size.width * CGFloat(k), height: size.height * CGFloat(k)))
+        }
+        let fine = Self.signedDistanceField(coverage: coverage, width: kw, height: kh, spread: Float(spread * k))
+        // Average each k × k block; rows stay top-down, then flip to
+        // bottom-up like the text rasters.
+        var field = [UInt8](repeating: 0, count: w * h)
+        for y in 0..<h {
+            for x in 0..<w {
+                var sum = 0
+                for dy in 0..<k { for dx in 0..<k { sum += Int(fine[(y * k + dy) * kw + x * k + dx]) } }
+                field[(h - 1 - y) * w + x] = UInt8(sum / (k * k))
+            }
+        }
+        let middle = capHeight * em / 2
+        let origin = SIMD2(Float(-spread), middle - Float(ih) / 2 - Float(spread)) / em
+        return Raster(character: " ", w: w, h: h, field: field,
+                      glyph: Glyph(advance: (Float(iw) + em * 0.08) / em, origin: origin,
+                                   size: SIMD2(Float(w), Float(h)) / em, texels: .zero))
+    }
+
+    /// The symbol as an image and its size in pixels at one pixel a point.
+    private static func symbolImage(_ name: String, pointSize: CGFloat) -> (CGImage, CGSize)? {
+        #if canImport(UIKit)
+        let configuration = UIImage.SymbolConfiguration(pointSize: pointSize, weight: .semibold)
+        guard let symbol = UIImage(systemName: name, withConfiguration: configuration) else { return nil }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = false
+        let image = UIGraphicsImageRenderer(size: symbol.size, format: format).image { _ in
+            symbol.withTintColor(.white, renderingMode: .alwaysOriginal).draw(at: .zero)
+        }
+        guard let cg = image.cgImage else { return nil }
+        return (cg, symbol.size)
+        #elseif canImport(AppKit)
+        guard let symbol = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: pointSize, weight: .semibold)) else { return nil }
+        var rect = CGRect(origin: .zero, size: symbol.size)
+        guard let cg = symbol.cgImage(forProposedRect: &rect, context: nil, hints: nil) else { return nil }
+        return (cg, symbol.size)
+        #else
+        return nil
+        #endif
+    }
 
     /// Append-only shelf packing: a glyph goes on the first shelf tall enough
     /// (and not much taller) with room, else on a new shelf; the atlas doubles
