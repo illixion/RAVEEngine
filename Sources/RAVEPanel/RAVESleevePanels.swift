@@ -64,13 +64,13 @@ public final class RAVESleeveTileModel {
 @MainActor
 @Observable
 public final class RAVESleeveRadialModel {
-    public fileprivate(set) var wedges: [RAVESleeveRadialWedge] = []
-    public fileprivate(set) var geometry = RAVESleeveRadialGeometry.touch
-    public fileprivate(set) var armedLabel: String?
+    public internal(set) var wedges: [RAVESleeveRadialWedge] = []
+    public internal(set) var geometry = RAVESleeveRadialGeometry.touch
+    public internal(set) var armedLabel: String?
     @ObservationIgnored fileprivate var pressed: ([Int]) -> Void = { _ in }
     @ObservationIgnored fileprivate var released: () -> Void = {}
 
-    fileprivate init() {}
+    init() {}
 
     /// A pinch landed on a wedge (`wedge.path`), or on the centre (`[]`).
     public func press(_ path: [Int]) { pressed(path) }
