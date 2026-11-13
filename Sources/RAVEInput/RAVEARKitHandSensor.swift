@@ -114,6 +114,10 @@ public final class RAVEARKitHandSensor: RAVEHandInputProvider {
     private var joystickDetector: RAVEPinchDetector?
     private var leftSample: RAVEHandSample?
     private var rightSample: RAVEHandSample?
+    /// The last anchor delivered for each hand, and when: what `handAnchors`
+    /// falls back to.
+    private var leftAnchor: (anchor: HandAnchor, at: TimeInterval)?
+    private var rightAnchor: (anchor: HandAnchor, at: TimeInterval)?
 
     private let session = ARKitSession()
     private let provider = HandTrackingProvider()
@@ -189,6 +193,8 @@ public final class RAVEARKitHandSensor: RAVEHandInputProvider {
         anchorTask = nil
         leftSample = nil
         rightSample = nil
+        leftAnchor = nil
+        rightAnchor = nil
         leftDetector.reset()
         rightDetector.reset()
         joystickDetector?.reset()
@@ -200,11 +206,29 @@ public final class RAVEARKitHandSensor: RAVEHandInputProvider {
     /// and then releases.
     public func ingest(_ anchor: HandAnchor) {
         let sample = anchor.isTracked ? RAVEHandSample(anchor) : nil
+        let entry = (anchor, CACurrentMediaTime())
         switch anchor.chirality {
-        case .left:  leftSample = sample
-        case .right: rightSample = sample
+        case .left:  leftSample = sample; leftAnchor = entry
+        case .right: rightSample = sample; rightAnchor = entry
         @unknown default: break
         }
+    }
+
+    /// Both hands' ARKit anchors, for what the samples leave out (a forearm
+    /// sleeve reads the `forearmWrist` / `forearmArm` joints): predicted
+    /// `lookahead` seconds ahead while this sensor's own session runs, since
+    /// what is drawn on a hand trails the delivered anchors, else the last
+    /// anchor delivered or ingested within `staleAfter`. Either may be
+    /// untracked; check `isTracked`.
+    public func handAnchors(lookahead: TimeInterval = 0.02,
+                            staleAfter: TimeInterval = 0.1) -> (left: HandAnchor?, right: HandAnchor?) {
+        let now = CACurrentMediaTime()
+        func fresh(_ entry: (anchor: HandAnchor, at: TimeInterval)?) -> HandAnchor? {
+            entry.flatMap { now - $0.at <= staleAfter ? $0.anchor : nil }
+        }
+        guard anchorTask != nil, provider.state == .running else { return (fresh(leftAnchor), fresh(rightAnchor)) }
+        let predicted = provider.handAnchors(at: now + lookahead)
+        return (predicted.leftHand ?? fresh(leftAnchor), predicted.rightHand ?? fresh(rightAnchor))
     }
 
     // MARK: Per-frame

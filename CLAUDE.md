@@ -55,9 +55,9 @@ sits behind `RAVEHandInputProvider`, which returns `RAVENoHandInput` off-visionO
 | `RAVEInput` | Hand + controller sensing, pinch/joystick/palm geometry, binding tables, tracked controllers (PSVR2 Sense; Quest Touch over the LAN via Controller Bridge), physical mouse (`RAVEMouseSource`), the mouse-catcher rule for immersive spaces (`RAVEMouseCatcherRule`), a whole body from PoseHub's cameras (`RAVEBodyStreamSource`, see "Body stream") |
 | `RAVEDiagnostics` | Frame profiler, metric collector, feed gating, HUD views |
 | `RAVERig` | Skeleton geometry, humanoid inference, FABRIK, pose solving, leg stepping, jiggle bones (`JiggleBones`/`JiggleSpec`: secondary motion a character asks for), the procedural layers every body gets on a pose it owns (`BodyLayers`: the head turning to look, the tail carried, swung and simulated, the soft parts; one stack for a companion, a performer and an ambient character), a tracked performer driving a humanoid (`PerformerRig`, head + hands, mirrored or not, or placed as the performer's own body so its hands land on theirs, legs folded when they sit, legs walking from a `PerformerLowerBody`), and that lower body made up from the head (`PerformerGait`: steps in time with the head's bob; its pelvis and feet are tracker poses, meant for Longwave's PC VR too), and that lower body measured (`TrackedLegs`: planted feet pinned, gaps held, faded against the gait with `PerformerLowerBody.mix`) — shipping, see README |
-| `RAVEHolo` | In-world holographic UI for Metal hosts: SDF glyph atlas (CoreText, no font shipped; grows on demand with any script, see "RAVEHolo: text in any script"), panel/gauge/text scene, Metal 4 renderer drawing into a pass the host owns. Shader source compiles at runtime (SwiftPM's CLI builds no `.metal`); `RAVEHOLO_SNAPSHOT=/x.png swift test --filter RAVEHolo` renders a sample panel to look at. Renderer is `@available(macOS 26)` (Metal 4) without raising the package floor. Also interactive: pinchable targets (Compositor Services tracking areas + a CPU ray hit-test), widgets/stack layout, and a palm anchor (`RAVEHoloPalmAnchor`, an alias of RAVEInput's `RAVEPalmAnchor`, shared with `RAVEPanel`) — see "RAVEHolo: interactive panels". Draws a `RAVESleeve` for Metal hosts (`RAVEHoloSleeve`, `RAVEHoloSleeveHost`; see "RAVEHolo: the sleeve"), with SF Symbols from the atlas. Depends on `RAVEInput` (the anchor), `RAVESleeve` (re-exported) and DebugLog. Consumers: LambdaVision (HEV HUD + developer palm debug panel), Oneiros (Metal-host wrist HUD); neither wears the holo sleeve yet |
-| `RAVEPanel` | Any SwiftUI view as a panel in a RealityKit scene: chrome, the attachment hosting fix, world / palm / head-follow placing, and a visibility verdict to pause content by; also draws a `RAVESleeve` (`RAVESleevePanels`, `RAVESleeveHost`). Rules host-tested, entity half visionOS-only. Depends on `RAVEInput` for the palm anchor and on `RAVESleeve`. See "About `RAVEPanel`". Consumers: spatial-ai-character, Longwave, Hypnos (the sleeve), Nexus |
-| `RAVESleeve` | A HUD worn on the forearm, replacing the palm-anchored panels: `RAVESleeveFrame` (the arm as a coordinate system, from the hand skeleton's `forearmWrist` / `forearmArm` joints), `RAVESleeveArmGate` (drops readings that could not be true), `RAVESleeveFollower` (one-euro filter: on the arm in motion, still at rest), `RAVESleeveSteadier` (steadies it by degrees as the other hand nears and at rest), `RAVESleeveLayout` (Codable pages of tiles on the outer and inner face: label, gauge, button, toggle, hold, slider, page, radial, dock, custom), `RAVESleeve` (faces that show as the arm turns, flat tile placement, presses from gaze + pinch and from a fingertip coming down through a tile, events), `RAVESleeveRadial` (a radial menu travel, a stick, gaze and touch all drive), docked panels, `RAVESleevePresets.mediaRemote`, `RAVESleeveStrings` (its own words, from a String Catalog). Foundation + simd, host-tested, draws nothing. Depends on `RAVEInput`. See "About `RAVESleeve`". Drawn by `RAVEPanel` (RealityKit) and `RAVEHolo` (Metal). Consumers, all through RAVEPanel: Hypnos (`CinemaSleeve`), Longwave (`PCVRSleeve`), spatial-ai-character (`StreamSleeve`, `CharacterHandWheel`) |
+| `RAVEHolo` | In-world holographic UI for Metal hosts: SDF glyph atlas (CoreText, no font shipped; grows on demand with any script, see "RAVEHolo: text in any script"), panel/gauge/text scene, Metal 4 renderer drawing into a pass the host owns. Shader source compiles at runtime (SwiftPM's CLI builds no `.metal`); `RAVEHOLO_SNAPSHOT=/x.png swift test --filter RAVEHolo` renders a sample panel to look at. Renderer is `@available(macOS 26)` (Metal 4) without raising the package floor. Also interactive: pinchable targets (Compositor Services tracking areas + a CPU ray hit-test), widgets/stack layout, and a palm anchor (`RAVEHoloPalmAnchor`, an alias of RAVEInput's `RAVEPalmAnchor`, shared with `RAVEPanel`) — see "RAVEHolo: interactive panels". Draws a `RAVESleeve` for Metal hosts (`RAVEHoloSleeve`, `RAVEHoloSleeveHost`; see "RAVEHolo: the sleeve"), with SF Symbols from the atlas. Depends on `RAVEInput` (the anchor), `RAVESleeve` (re-exported) and DebugLog. Consumers: LambdaVision (HEV HUD + developer palm debug panel), Oneiros (the wrist sleeve on its Metal host, the first wearer of the holo sleeve) |
+| `RAVEPanel` | Any SwiftUI view as a panel in a RealityKit scene: chrome, the attachment hosting fix, world / palm / head-follow placing, and a visibility verdict to pause content by; also draws a `RAVESleeve` (`RAVESleevePanels`, `RAVESleeveHost`). Rules host-tested, entity half visionOS-only. Depends on `RAVEInput` for the palm anchor and on `RAVESleeve`. See "About `RAVEPanel`". Consumers: spatial-ai-character, Longwave, Hypnos (the sleeve), Oneiros (the wrist sleeve on its RealityKit host), Nexus |
+| `RAVESleeve` | A HUD worn on the forearm, replacing the palm-anchored panels: `RAVESleeveFrame` (the arm as a coordinate system, from the hand skeleton's `forearmWrist` / `forearmArm` joints), `RAVESleeveArmGate` (drops readings that could not be true), `RAVESleeveFollower` (one-euro filter: on the arm in motion, still at rest), `RAVESleeveSteadier` (steadies it by degrees as the other hand nears and at rest), `RAVESleeveLayout` (Codable pages of tiles on the outer and inner face: label, gauge, button, toggle, hold, slider, page, radial, dock, custom), `RAVESleeve` (faces that show as the arm turns, flat tile placement, presses from gaze + pinch and from a fingertip coming down through a tile, events), `RAVESleeveRadial` (a radial menu travel, a stick, gaze and touch all drive), docked panels, `RAVESleevePresets.mediaRemote`, `RAVESleeveStrings` (its own words, from a String Catalog). Foundation + simd, host-tested, draws nothing. Depends on `RAVEInput`. See "About `RAVESleeve`". Drawn by `RAVEPanel` (RealityKit) and `RAVEHolo` (Metal). Consumers: through RAVEPanel, Hypnos (`CinemaSleeve`), Longwave (`PCVRSleeve`), spatial-ai-character (`StreamSleeve`, `CharacterHandWheel`); through both RAVEPanel and RAVEHolo, Oneiros (`WristSleeve`, one layout for its two hosts) |
 | `RAVESharedSpace` | Several apps in one immersive space as modules of one process: `RAVESpaceModule` (what an app implements: content under a root the host gives it), `RAVESpaceBroker` (open while anyone wants it), `RAVESpacePolicy` (the space's one immersion style, arm visibility and surroundings, from all members), `RAVESpatialServices` (one ARKit session), `RAVESpaceHost`/`RAVESpaceView` (per-module roots, taps routed to their module). Policy and broker host-tested. Consumers: Nexus, and spatial-ai-character as its module. See "About `RAVESharedSpace`" |
 | `RAVEModuleBus` | The channel between modules that share a process: typed context feeds a module publishes (`RAVEFeedKey`, rate-limited, rolling window, privacy label), actions it offers (`RAVEBusAction`, validated before they run), and the shared media vocabulary (`RAVEMediaFeeds`, `RAVEMediaControlling`, `RAVEMediaDigest`) so a companion can watch along without importing the player, and the chat vocabulary (`RAVEChatFeeds`, `RAVEChatSending`, `RAVEChatDigest`) so it can read a live chat without knowing the site. Foundation + simd only, host-tested. Consumers: Nexus (planned: Hypnos as publisher, spatial-ai-character as reader). See "About `RAVEModuleBus`" |
 | `RAVEFoveatedGaze` | Where the wearer looks, through Apple's FoveatedStreaming (visionOS 27): `RAVEFoveatedGazeFeed` (one feed protocol), `RAVEFoveatedProviderFeed` + `RAVEFoveatedGazeReceiver` (host side of the official route), `RAVEGazeOnlyStreamingProvider` (a whole gaze-only provider extension, subclassed in one line; needs the `foveated-streaming-provider` entitlement), and `RAVEFoveatedGazeFeeds.plugin()` (a feed an app links in from outside its repo, found by the Objective-C name `RAVEFoveatedGazePlugin`). All under `os(visionOS) && canImport(FoveatedStreaming)`, so it builds empty on macOS, iOS and the simulator; its own target so other RAVEInput consumers never link FoveatedStreaming. Samples travel as `RAVEGazeWire` bytes (RAVEInput, host-tested). Extension target template: `Templates/FoveatedGazeProvider/`. Consumers: spatial-ai-character, Longwave |
@@ -167,8 +167,8 @@ Before it, each app placed a card from the palm joint, eased it with a 0.06 to 0
 constant and billboarded it to the eyes, so the card floated near the hand rather than staying
 on the arm, and each had its own summon gesture. What it replaces, when the migrations land:
 `RAVEPalmAnchor` and `RAVEPanelHandMount` (they become shims over this), Longwave's
-`WristHUDDriver`, spatial-ai-character's `StreamHandPanel`, Oneiros's two wrist HUDs,
-LambdaVision's forearm vitals and palm debug panel.
+`WristHUDDriver`, spatial-ai-character's `StreamHandPanel`, Oneiros's two wrist HUDs (moved
+2026-11-13), LambdaVision's forearm vitals and palm debug panel.
 
 The owner's decisions, which are not up for re-litigation:
 - **Flat tiles** tangent to the arm, not a curved surface. A RealityKit host keeps SwiftUI and
@@ -459,7 +459,9 @@ with a new 0.12 s dwell). `RAVEHandOwnership` is the per-hand claim/priority/hol
 app's surface enum. **All of these thresholds are unverified on device** until the user
 says otherwise — the simulator has no hand tracking.
 
-`RAVEARKitHandSensor` reserves left + index for the joystick unless `joystickEnabled` is
+`RAVEARKitHandSensor.handAnchors(lookahead:)` hands out the ARKit anchors themselves, predicted
+while its own session runs, else the last delivered: what a forearm sleeve needs (the samples drop
+the `forearmWrist` / `forearmArm` joints). `RAVEARKitHandSensor` reserves left + index for the joystick unless `joystickEnabled` is
 false; `joystickPinchTuning` gives the joystick its own detector. The joystick's pinch is
 kept out of `RAVEHandTickOutput.pinchEvents` but is still reported *held* in `left`/`right`,
 because Longwave maps any held left pinch to its wire-level `leftPinch` flag.
@@ -782,7 +784,8 @@ sizes are Mac-tested only.
 Added 2026-11-13: the Metal-host renderer of `RAVESleeve`, mirroring RAVEPanel's side so a host's
 glue reads the same. Host-tested on the Mac (`RAVEHoloSleeveTests`: snapshot → panels, targets,
 presses, rays, the radial menu; `RAVEHOLO_SLEEVE_SNAPSHOT=/x.png swift test --filter
-RAVEHoloSleeveRenderTests` draws a page and an open wheel). **Not worn yet:** no app uses it.
+RAVEHoloSleeveRenderTests` draws a page and an open wheel). First wearer: Oneiros (2026-11-13), not yet on
+the headset.
 
 - `RAVEHoloSleeve` (≈ `RAVESleevePanels`): a snapshot becomes one holo panel per placed tile, at the
   tile's transform (tile metres are panel metres: x right, y up, +z out of the arm), and one for an
@@ -807,15 +810,17 @@ RAVEHoloSleeveRenderTests` draws a page and an open wheel). **Not worn yet:** no
   radial's wedges overlap as rectangles, and the tracking pass draws the sector), and SF Symbols as
   atlas glyphs (`RAVEHoloFont.symbol(_:)`, rasterised 4× and averaged down, since thin strokes
   thresholded at one pixel came out stepped).
-- **App adoption, decided not done 2026-11-13.** Oneiros's Metal wrist HUD is one of two hosts of the
-  same HUD (`WristHUDView`, SwiftUI, for the RealityKit host; `GameManager.wristHUDLayout`, a
-  `RAVEHoloLayout`, for the Metal one): moving only the Metal one would give the two hosts different
-  HUDs. The move is both at once onto one `RAVESleeveLayout` (RAVESleeveWearer and
-  RAVEHoloSleeveHost), the hotbar as a `.custom` tile. LambdaVision's palm debug panel is mostly
-  readouts (a frame-time headline, a sparkline, the eye-submit stages) the tile vocabulary lacks, and
-  its gate is the palm toward the face while the HEV vitals sit on the back of the same forearm: it
-  belongs to one change that moves the vitals (outer face), the debug panel (inner face, `.custom`
-  readouts) and the weapon wheel (`RAVESleeveRadial`) together. Both need the headset.
+- **Oneiros wears it (2026-11-13)**, both hosts at once onto one `RAVESleeveLayout`
+  (`Oneiros/UI/WristSleeve.swift`): `RAVESleeveWearer` on its RealityKit host, `RAVEHoloSleeveHost`
+  on its Compositor one, the hotbar and frame meter as `.custom` tiles each host draws. The arm comes
+  from `RAVEARKitHandSensor.handAnchors()` (predicted anchors, so a sensor that owns its session
+  serves a sleeve without a second provider). Worn on the right arm by default there: its left hand
+  drives the joystick.
+- **LambdaVision is still to move.** Its palm debug panel is mostly readouts (a frame-time headline,
+  a sparkline, the eye-submit stages) the tile vocabulary lacks, and its gate is the palm toward the
+  face while the HEV vitals sit on the back of the same forearm: it belongs to one change that moves
+  the vitals (outer face), the debug panel (inner face, `.custom` readouts) and the weapon wheel
+  (`RAVESleeveRadial`) together. Needs the headset.
 
 ### RAVEHolo: text in any script
 
@@ -859,7 +864,7 @@ the link list.
 
 | App (directory) | Links |
 |---|---|
-| `Oneiros` (visionOS + macOS) | `RAVEInput`, `RAVEDiagnostics`, `RAVEHolo` (+ SDK's `RAVEConsole`) |
+| `Oneiros` (visionOS + macOS) | `RAVEInput`, `RAVEDiagnostics`, `RAVEHolo`, `RAVEPanel` (visionOS) (+ SDK's `RAVEConsole`) |
 | `Longwave` (visionOS + iOS + macOS) | `RAVEInput`, `RAVEDiagnostics`, `RAVEPanel` (the sleeve too), `RAVEGuardian`, `RAVEFoveatedGaze` (+ SDK's `RAVEUI`, `RAVEConsole`, `RAVEMedia`, `RAVECamera` and more) |
 | `halflife-visionos/LambdaVision` | `RAVEInput`, `RAVEDiagnostics`, `RAVERig`, `RAVEHolo` (+ SDK's `RAVEConsole`) |
 | `Hypnos` (visionOS + iOS) | `RAVEDiagnostics`, `RAVEPanel` (the sleeve) (+ SDK's `RAVENet`, `RAVEUI`, `RAVEConsole`, `RAVEMedia`, `RAVESlideshow` and more) |
