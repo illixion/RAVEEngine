@@ -36,6 +36,11 @@ public struct RAVESleeveTileDisplay: Equatable, Sendable {
     init(_ placed: RAVESleevePlacedTile) {
         tile = placed.tile
         state = placed.state
+        // To the half point a bar can show: a seek bar fed the playhead moved
+        // its fraction every frame, and its tile was redrawn every frame for
+        // a fill that moves a point every few seconds of a film.
+        let steps = max(1, placed.size.x * RAVESleevePanels.pointsPerMetre * 2)
+        state.fraction = (state.fraction * steps).rounded() / steps
         size = placed.size
         isPressed = placed.isPressed
         hover = (placed.hover * 10).rounded() / 10
@@ -81,7 +86,7 @@ public final class RAVESleeveRadialModel {
 @MainActor
 public final class RAVESleevePanels {
     /// Points per metre of an attachment at scale 1.
-    public static let pointsPerMetre: Float = 1360
+    nonisolated public static let pointsPerMetre: Float = 1360
 
     /// Add this to the scene at the origin.
     public let root = Entity()
