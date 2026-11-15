@@ -19,7 +19,8 @@ public enum RAVESpaceImmersion: String, Sendable, Codable {
 /// What the room looks like around the space's content: SwiftUI's `SurroundingsEffect`,
 /// as plain values so the policy stays framework-free and testable.
 public enum RAVESpaceSurroundings: Sendable, Equatable, Codable {
-    /// The system's dark room (`.systemDark`), Hypnos's Cinema.
+    /// The system's dark room. SwiftUI deprecated `.systemDark` for `.dark`, which is what
+    /// it is drawn as; kept so a stored or sent value still decodes.
     case systemDark
     /// The passthrough dimmed by `intensity` 0…1 (`.dim(intensity:)`).
     case dim(intensity: Double)
@@ -28,6 +29,27 @@ public enum RAVESpaceSurroundings: Sendable, Equatable, Codable {
     /// The passthrough multiplied by a colour (`.colorMultiply`), spatial-ai-character's
     /// tints; components may exceed 1 to brighten a channel.
     case tint(red: Double, green: Double, blue: Double)
+}
+
+/// The host's own passthrough pick (Nexus's room filter), set beside the modules' requests.
+/// The wearer chose it for the whole space, so it isn't a member and never opens the space.
+public struct RAVESpaceHostSurroundings: Sendable, Equatable, Codable {
+    public enum Priority: String, Sendable, Codable {
+        /// The room looks like this unless a module in the space has a preference
+        /// (Convolution's Big Screen dark, the character's tint).
+        case fallback
+        /// The room looks like this whatever the modules ask.
+        case override
+    }
+
+    /// nil with `.override` holds the room unfiltered against every module.
+    public var surroundings: RAVESpaceSurroundings?
+    public var priority: Priority
+
+    public init(_ surroundings: RAVESpaceSurroundings?, priority: Priority = .fallback) {
+        self.surroundings = surroundings
+        self.priority = priority
+    }
 }
 
 /// What a module asks of the shared space while it is in it.
@@ -69,14 +91,23 @@ public enum RAVESpacePolicy {
     ///   titles draw their own hands, Perform's body stands in for them) is a second pair
     ///   misaligned over the first, and that is wrong for everyone in the space.
     /// - **Surroundings follow the newest module that has a preference**, so leaving the
-    ///   cinema doesn't leave the room dark for the character.
+    ///   cinema doesn't leave the room dark for the character. The host's own pick
+    ///   (`host`) is what the room falls back to when no module has one, or, as an
+    ///   `.override`, what it is regardless.
     /// - **Hand tracking runs if anyone needs it**; it's one session for all of them.
-    public static func resolve(_ requests: [(id: String, requirements: RAVESpaceRequirements)]) -> RAVESpaceResolution? {
+    public static func resolve(_ requests: [(id: String, requirements: RAVESpaceRequirements)],
+                               host: RAVESpaceHostSurroundings? = nil) -> RAVESpaceResolution? {
         guard let newest = requests.last else { return nil }
+        let modules = requests.last { $0.requirements.surroundings != nil }?.requirements.surroundings
+        let surroundings: RAVESpaceSurroundings? = switch host?.priority {
+        case .override: host?.surroundings
+        case .fallback: modules ?? host?.surroundings
+        case nil: modules
+        }
         return RAVESpaceResolution(
             immersion: newest.requirements.immersion,
             upperLimbsHidden: requests.contains { $0.requirements.hidesUpperLimbs },
-            surroundings: requests.last { $0.requirements.surroundings != nil }?.requirements.surroundings,
+            surroundings: surroundings,
             needsHands: requests.contains { $0.requirements.needsHands },
             members: requests.map(\.id))
     }

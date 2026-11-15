@@ -24,8 +24,12 @@ public final class RAVESpaceBroker {
     /// Why the last open failed, for the status line and the debug endpoint.
     public private(set) var lastError: String?
 
+    /// The host's own passthrough pick (Nexus's room filter): the fallback, or an override,
+    /// for what the modules ask (`RAVESpacePolicy.resolve`). Doesn't open the space.
+    public var hostSurroundings: RAVESpaceHostSurroundings?
+
     /// What the space is set to; nil while nobody wants it.
-    public var resolution: RAVESpaceResolution? { RAVESpacePolicy.resolve(requests) }
+    public var resolution: RAVESpaceResolution? { RAVESpacePolicy.resolve(requests, host: hostSurroundings) }
     public var members: [String] { requests.map(\.id) }
 
     /// Set from a window's environment (`raveSpaceActions()`); the broker can't reach

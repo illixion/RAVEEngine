@@ -190,17 +190,7 @@ public struct RAVESpaceView: View {
         .onDisappear { host.spaceDidDisappear() }
     }
 
-    private var surroundings: SurroundingsEffect? {
-        switch host.broker.resolution?.surroundings {
-        case .systemDark: .systemDark
-        case .dim(let intensity): .dim(intensity: intensity)
-        case .semiDark: .semiDark
-        case .dark: .dark
-        case .ultraDark: .ultraDark
-        case .tint(let red, let green, let blue): .colorMultiply(Color(red: red, green: green, blue: blue))
-        case nil: nil
-        }
-    }
+    private var surroundings: SurroundingsEffect? { host.broker.resolution?.surroundings?.effect }
 }
 
 public extension SwiftUI.Scene {
