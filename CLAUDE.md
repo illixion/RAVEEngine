@@ -62,6 +62,7 @@ sits behind `RAVEHandInputProvider`, which returns `RAVENoHandInput` off-visionO
 | `RAVEModuleBus` | The channel between modules that share a process: typed context feeds a module publishes (`RAVEFeedKey`, rate-limited, rolling window, privacy label), actions it offers (`RAVEBusAction`, validated before they run), and the shared media vocabulary (`RAVEMediaFeeds`, `RAVEMediaControlling`, `RAVEMediaDigest`) so a companion can watch along without importing the player, and the chat vocabulary (`RAVEChatFeeds`, `RAVEChatSending`, `RAVEChatDigest`) so it can read a live chat without knowing the site. Foundation + simd only, host-tested. Consumers: Nexus (planned: Hypnos as publisher, spatial-ai-character as reader). See "About `RAVEModuleBus`" |
 | `RAVEFoveatedGaze` | Where the wearer looks, through Apple's FoveatedStreaming (visionOS 27): `RAVEFoveatedGazeFeed` (one feed protocol), `RAVEFoveatedProviderFeed` + `RAVEFoveatedGazeReceiver` (host side of the official route), `RAVEGazeOnlyStreamingProvider` (a whole gaze-only provider extension, subclassed in one line; needs the `foveated-streaming-provider` entitlement), and `RAVEFoveatedGazeFeeds.plugin()` (a feed an app links in from outside its repo, found by the Objective-C name `RAVEFoveatedGazePlugin`). All under `os(visionOS) && canImport(FoveatedStreaming)`, so it builds empty on macOS, iOS and the simulator; its own target so other RAVEInput consumers never link FoveatedStreaming. Samples travel as `RAVEGazeWire` bytes (RAVEInput, host-tested). Extension target template: `Templates/FoveatedGazeProvider/`. Consumers: spatial-ai-character, Longwave |
 | `RAVEGuardian` | A Guardian-style room boundary from visionOS's world mesh: fitted-plane grids on walls, doors and windows appear briefly when a hand or controller accelerates toward one; nearby furniture can appear as a translucent hologram. The headset is left to visionOS's own protection. `RAVEGuardianMap` (barrier triangles in 1 m chunks per mesh anchor), `RAVEGuardianMonitor` (smoothed acceleration, rate-limited cues, furniture proximity and per-chunk fade), `RAVEGuardianMeshLayout`/`RAVEGuardianPattern`, `RAVEGuardianSettings` + store (on by default), `RAVEGuardianSettingsControls` and `RAVEGuardianMetalRenderer` (the Metal drawing for Compositor Services hosts) are host-tested; `RAVEGuardian` (RealityKit root ticked by a System), `RAVEGuardianOverlay` (the same rules for Metal hosts), `RAVEGuardianMeshExtraction`, `RAVEGuardianProbe.head/hand` and `RAVEGuardianWorldSensor` (its own scene reconstruction) are visionOS-only. See "About `RAVEGuardian`". Consumers: Longwave (PCVR space), spatial-ai-character |
+| `RAVEStage` | A Compositor Services stage (moved out of spatial-ai-character's MetalSpace, 2026-11-21): `RAVEStageRenderer` (the frame loop over a `LayerRenderer`, its own ARKit session for the head, the room mesh, hands and environment probes; per-eye passes, foveated, reverse-Z, tracking areas), `RAVEStageContent` (what the host implements: an update in the frame's update phase, a `RAVEStageScene` of `RAVEStageModel`s once the head pose is known, spatial events), `RAVEStageUnderlay` (something drawn first into the same colour and depth, e.g. Northstar's map via `northstar_render_headset_into`; it hands back the uncommitted command buffer and the stage loads, draws, presents and commits), `RAVEStageMeshPipelines` + `RAVEStageDraw` + `RAVEStageSkin` (skinned PBR meshes, per-frame palette and blend-shape buffers; usable in any pass, e.g. an offscreen eye), `RAVEStageLightRig` / `RAVEStageEnvironmentLighting` / `RAVEStageProbeProcessor` / `RAVEStageSH` (rigs, live room light from ARKit probes), `RAVEStageRaycast` (room-mesh rays and surface snapping). Poses and shape weights come from the host, so it names no animation system or file format. Lighting, meshes, pipelines and raycasts are host-tested (`swift test` compiles the shader on the Mac); the loop and ARKit half are visionOS-only. See "About `RAVEStage`". Consumers: spatial-ai-character; Oneiros is the candidate second |
 | `RAVEPCVR` | Planned — see "About the planned RAVEPCVR target" below before touching this |
 
 **"XR/game-shaped" is the real scope, not the acronym.** Robot-Assisted Vision Enhancements
@@ -99,6 +100,33 @@ and the calibration it needs are sensing, polled through the same
 `RAVETrackedControllerSource` protocol as the PSVR2 Sense backend, and every app that links
 `RAVEInput` gets them with no new product to add. Only if the AVP → PC protocol is ever
 shared does `RAVEPCVR` get built; the Quest pieces stay here either way.
+
+### About `RAVEStage`
+
+The renderer spatial-ai-character built for leaving RealityKit (its `docs/compositor-services-plan.md`),
+moved here on 2026-11-21 because Oneiros has its own Metal renderer and is the likely second consumer:
+the code-sharing rule puts a renderer two apps want in the Engine rather than in either app. The split
+follows rule 3: everything framework-shaped that the app knew (CharacterKit's `PosePlayer` and
+`FaceShapes`, RealityKit as the file reader, the character's walking and gestures) stayed in the app,
+which implements `RAVEStageContent`; the stage asks it for an update and a scene each frame and draws.
+
+- **Threads.** `stageUpdate` and `stageScene` run on the stage's render thread; `stageSpatialEvents` on
+  the main actor; settings (`setLights`, `setRoomAppearance`, `setUnderlay`, ...) from anywhere.
+  The content is held weakly: the host owns both.
+- **Per-frame buffers.** Three frames in flight. `stageScene` gets the frame's `slot`; write a
+  `RAVEStageSkin`'s palette and blend-shape vertices for that slot only. Before replacing a model's
+  buffers, `drainFramesInFlight()`.
+- **Underlay.** `encodeUnderlay(views:head:stage:)` gets every eye (colour, depth, slice, rate map,
+  viewport, world-to-eye view, reverse-Z projection), encodes first and returns the command buffer the
+  stage continues in, uncommitted. The stage then loads colour and depth instead of clearing, draws, adds
+  the presents and commits. Return nil for a frame with nothing under it. A scene's `drawsRoom = false`
+  keeps the real room from hiding anything (a full-immersion map).
+- **Look.** The shading (GGX PBR, L2 SH diffuse and cubemap specular from ARKit's environment probes with
+  partial white balance toward passthrough, a probe cache evaluated where the model stands, Khronos PBR
+  Neutral tone mapping) was tuned on the Vision Pro against RealityKit; keep the constants' comments.
+- **Metal 3**, so the visionOS simulator runs it; the shader is source compiled at runtime.
+- **Layouts.** Dedicated only, as before (one pass per eye); `slice` is reported for an underlay but the
+  stage's own passes don't render layered.
 
 ### About `RAVEPanel`
 
@@ -877,7 +905,7 @@ the link list.
 | `Longwave` (visionOS + iOS + macOS) | `RAVEInput`, `RAVEDiagnostics`, `RAVEPanel` (the sleeve too), `RAVEGuardian`, `RAVEFoveatedGaze` (+ SDK's `RAVEUI`, `RAVEConsole`, `RAVEMedia`, `RAVECamera` and more) |
 | `halflife-visionos/LambdaVision` | `RAVEInput`, `RAVEDiagnostics`, `RAVERig`, `RAVEHolo` (+ SDK's `RAVEConsole`) |
 | `Hypnos` (visionOS + iOS) | `RAVEDiagnostics`, `RAVEPanel` (the sleeve), `RAVESharedSpace` (passthrough filters) (+ SDK's `RAVENet`, `RAVEUI`, `RAVEConsole`, `RAVEMedia`, `RAVESlideshow` and more) |
-| `spatial-ai-character` | `RAVEInput`, `RAVEPanel` (the sleeve too), `RAVESharedSpace` (passthrough filters), `RAVEGuardian`, `RAVEFoveatedGaze`, `RAVEModuleBus`, and `RAVERig` through its own `CharacterKit` package (+ SDK's `RAVEConsole` and more); it dropped `RAVEDiagnostics` with the debug server |
+| `spatial-ai-character` | `RAVEInput`, `RAVEPanel` (the sleeve too), `RAVESharedSpace` (passthrough filters), `RAVEGuardian`, `RAVEFoveatedGaze`, `RAVEModuleBus`, `RAVEStage` (visionOS), and `RAVERig` through its own `CharacterKit` package (+ SDK's `RAVEConsole` and more); it dropped `RAVEDiagnostics` with the debug server |
 | `Nexus` (visionOS) | `RAVESharedSpace`, `RAVEPanel`, `RAVEInput`, `RAVEDiagnostics`, `RAVEGuardian`, `RAVEFoveatedGaze`, `RAVEModuleBus` (+ SDK's `RAVELauncher`) |
 
 `RAVESleeve` comes with `RAVEPanel` (and `RAVEHolo`), which re-export it, so no project lists it.

@@ -28,6 +28,7 @@ let package = Package(
         .library(name: "RAVEModuleBus", targets: ["RAVEModuleBus"]),
         .library(name: "RAVEFoveatedGaze", targets: ["RAVEFoveatedGaze"]),
         .library(name: "RAVEGuardian", targets: ["RAVEGuardian"]),
+        .library(name: "RAVEStage", targets: ["RAVEStage"]),
     ],
     // The one external dependency: RAVEInput hands its diagnostics over as
     // log messages, so each value keeps its own privacy (a Quest's address and
@@ -127,5 +128,18 @@ let package = Package(
         // Consumers: Longwave (PCVR space), spatial-ai-character.
         .target(name: "RAVEGuardian", dependencies: [.product(name: "DebugLog", package: "DebugTrace")]),
         .testTarget(name: "RAVEGuardianTests", dependencies: ["RAVEGuardian"]),
+        // A Compositor Services stage (moved out of spatial-ai-character's
+        // MetalSpace, 2026-11-21): the frame loop over a LayerRenderer, the
+        // ARKit providers it needs, skinned PBR meshes, live room light from
+        // environment probes, the room mesh into depth or as a wireframe, and an
+        // underlay hook so a game engine can draw a map into the same frame
+        // first. The host supplies poses and shape weights per frame, so it
+        // names no animation system or file format. Lighting maths, meshes,
+        // pipelines and room raycasts are plain Metal + simd and host-tested;
+        // the loop and ARKit half are visionOS-only.
+        // Consumers: spatial-ai-character (the room character's Metal space);
+        // Oneiros is the candidate second.
+        .target(name: "RAVEStage", dependencies: [.product(name: "DebugLog", package: "DebugTrace")]),
+        .testTarget(name: "RAVEStageTests", dependencies: ["RAVEStage"]),
     ]
 )
