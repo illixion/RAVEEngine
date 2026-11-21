@@ -6,31 +6,60 @@ import simd
 /// The host keeps everything that is specific to how it presents — the pass
 /// descriptor, targets, rasterisation rate map, viewports and vertex
 /// amplification — and hands this an encoder that is already configured.
-/// This keeps the pipeline, the per-slot buffers and the glyph atlas. Every
-/// buffer and the atlas are in `allocations`; add them to the residency set
-/// the command buffer uses (Metal 4 does no automatic residency), **every
-/// frame, after building the scene and before `encode`**: the font adds
-/// glyphs as strings ask for them, and an atlas that grew taller becomes new
-/// textures the moment `allocations` is read.
+/// This keeps the pipeline, the per-slot buffers and the glyph atlas.
+///
+/// **Two encoder APIs, one renderer.** The shader source, pipelines, buffers,
+/// atlas and capacity rules are shared; only the binding differs.
+/// - **Metal 4** (`encode(_:encoder: MTL4RenderCommandEncoder, …)`): for a
+///   host on `MTL4CommandBuffer` (LambdaVision, Oneiros). Binds through an
+///   argument table by GPU address. Every buffer and the atlas are in
+///   `allocations`; add them to the residency set the command buffer uses
+///   (Metal 4 does no automatic residency), **every frame, after building the
+///   scene and before `encode`**: the font adds glyphs as strings ask for
+///   them, and an atlas that grew taller becomes new textures the moment
+///   `allocations` is read. Device and macOS only: the simulator SDKs have no
+///   Metal 4, so there this path (and `allocations`) is compiled out.
+/// - **Metal 3** (`encode(_:encoder: any MTLRenderCommandEncoder, …)`): for a
+///   host on a classic `MTLCommandBuffer` (Longwave's PCVR shell). Binds with
+///   `setVertexBuffer` / `setFragmentBuffer` / `setFragmentTexture`, so
+///   residency is automatic and there is no `allocations` step: the atlas
+///   grows at the start of `encode`. Replaced atlas textures are kept alive by
+///   the command buffer that referenced them, so use a command buffer that
+///   retains its references (`makeCommandBuffer()`, not
+///   `makeCommandBufferWithUnretainedReferences()`). The view-projections
+///   travel with each call (`setVertexBytes`), so a host that draws **one pass
+///   per eye** calls `encode` once per pass with that eye's single matrix and
+///   the same scene and slot; the panel and quad data both passes read are the
+///   same bytes. Builds for the simulator too.
+///
+/// Configure the pipeline to match the pass: `maxViewCount` 1 for one-view
+/// passes (no amplification), `depthFormat` `.invalid` for a pass without a
+/// depth attachment (HUD-style, no depth test), or the pass's depth format
+/// with `depthTest` / `depthWrite`.
 ///
 /// The atlas is one texture per slot, brought up to the font's `revision` at
 /// the start of `encode` for that slot only, so a frame still in flight never
 /// has its texture written under it (the same premise as the per-slot
 /// buffers: the host does not reuse a slot until its frame is done). A glyph
-/// in rows the slot's texture does not have yet (the host read `allocations`
-/// before the scene grew the font) is left out for that one frame rather
-/// than drawn from texels that are not there.
+/// in rows the slot's texture does not have yet (a Metal 4 host read
+/// `allocations` before the scene grew the font) is left out for that one
+/// frame rather than drawn from texels that are not there.
 ///
 /// Not thread-safe: one render thread owns it (`allocations` included).
 ///
-/// Metal 4 only: the package's macOS floor stays where the rest of the
-/// Engine needs it, so availability is marked here rather than raised.
+/// Marked `@available(macOS 26)` (where Metal 4 arrived) rather than raising
+/// the package's macOS floor.
 @available(macOS 26.0, iOS 26.0, visionOS 26.0, *)
 public final class RAVEHoloRenderer {
     public struct Configuration: Sendable {
         public var colorFormat: MTLPixelFormat
+        /// The pass's depth attachment, `.invalid` for a pass without one
+        /// (then nothing is depth-tested or written, whatever `depthTest` and
+        /// `depthWrite` say).
         public var depthFormat: MTLPixelFormat
         public var rasterSampleCount: Int
+        /// Views per draw through vertex amplification: 2 for a host that
+        /// draws both eyes in one pass, 1 for one pass per eye.
         public var maxViewCount: Int
         /// Frames in flight: one buffer set per slot.
         public var slots: Int
@@ -82,9 +111,12 @@ public final class RAVEHoloRenderer {
     public let font: RAVEHoloFont
     public var style = Style()
 
+    // Classic pipeline and depth states: both encoder APIs take them.
     private let pipeline: MTLRenderPipelineState
     private let depthState: MTLDepthStencilState
+    #if !targetEnvironment(simulator)
     private let arguments: MTL4ArgumentTable
+    #endif
     private let device: MTLDevice
     private var atlases: [MTLTexture]
     /// Per slot: the font revision its texture holds, nil for a new blank one.
@@ -102,6 +134,11 @@ public final class RAVEHoloRenderer {
     private static let frameStride = 256
     private static let panelStride = MemoryLayout<PanelGPU>.stride
     private static let quadStride = MemoryLayout<QuadGPU>.stride
+
+    // Shader binding indices (see RAVEHoloShaders): the same for both APIs.
+    private enum Bind {
+        static let frame = 0, panels = 1, quads = 2, atlas = 0
+    }
 
     public init(device: MTLDevice, configuration: Configuration, font: RAVEHoloFont) throws {
         self.configuration = configuration
@@ -128,16 +165,19 @@ public final class RAVEHoloRenderer {
         pd.maxVertexAmplificationCount = configuration.maxViewCount
         pipeline = try device.makeRenderPipelineState(descriptor: pd)
 
+        let hasDepth = configuration.depthFormat != .invalid
         let dd = MTLDepthStencilDescriptor()
-        dd.depthCompareFunction = configuration.depthTest ? .greaterEqual : .always
-        dd.isDepthWriteEnabled = configuration.depthWrite
+        dd.depthCompareFunction = hasDepth && configuration.depthTest ? .greaterEqual : .always
+        dd.isDepthWriteEnabled = hasDepth && configuration.depthWrite
         guard let ds = device.makeDepthStencilState(descriptor: dd) else { throw Error.buffer }
         depthState = ds
 
+        #if !targetEnvironment(simulator)
         let at = MTL4ArgumentTableDescriptor()
         at.maxBufferBindCount = 3
         at.maxTextureBindCount = 1
         arguments = try device.makeArgumentTable(descriptor: at)
+        #endif
 
         self.device = device
         let slots = configuration.slots
@@ -183,14 +223,17 @@ public final class RAVEHoloRenderer {
         }
     }
 
-    /// Everything the draw touches, for the command buffer's residency set.
-    /// Read it every frame after building the scene: if the font grew taller,
-    /// this is where the taller atlas textures are made.
+    #if !targetEnvironment(simulator)
+    /// Everything the Metal 4 draw touches, for the command buffer's
+    /// residency set. Read it every frame after building the scene: if the
+    /// font grew taller, this is where the taller atlas textures are made.
+    /// A Metal 3 host does not need it.
     public var allocations: [MTLAllocation] {
         growAtlasesIfNeeded()
         return atlases + retired.map(\.texture) + [frameBuffer, panelBuffer, quadBuffer]
             + (targetBuffer.map { [$0] } ?? [])
     }
+    #endif
 
     /// New, blank textures at the font's height for every slot. Creating one
     /// writes nothing a frame in flight reads; each is filled when its slot
@@ -248,19 +291,19 @@ public final class RAVEHoloRenderer {
         }
     }
 
-    /// Encode `scene` into a configured encoder. `viewProjections` are
-    /// world → clip per view (reverse-Z), indexed by amplification id.
-    /// Panels or quads past the configured capacity are dropped.
-    public func encode(_ scene: RAVEHoloScene, encoder: MTL4RenderCommandEncoder,
-                       viewProjections: [simd_float4x4], slot: Int, time: Float) {
-        guard !scene.panels.isEmpty, let first = viewProjections.first else { return }
-        let slot = slot % configuration.slots
-        syncAtlas(slot: slot)
+    // MARK: Shared preparation
 
-        writeFrame(scene, viewProjections: viewProjections, first: first, slot: slot, time: time)
-        let panelBase = slot * configuration.maxPanels
-        let quadBase = slot * configuration.maxQuads
-        let quads = (quadBuffer.contents() + quadBase * Self.quadStride)
+    private func panelOffset(slot: Int) -> Int { slot * configuration.maxPanels * Self.panelStride }
+    private func quadOffset(slot: Int) -> Int { slot * configuration.maxQuads * Self.quadStride }
+    private func targetOffset(slot: Int) -> Int { slot * configuration.maxTargets * Self.quadStride }
+
+    /// Atlas sync and the panel and quad data for `scene` in `slot`. Returns
+    /// the quad count, 0 for nothing to draw. Panels or quads past the
+    /// configured capacity are dropped.
+    private func prepareScene(_ scene: RAVEHoloScene, slot: Int) -> Int {
+        syncAtlas(slot: slot)
+        writePanels(scene, slot: slot)
+        let quads = (quadBuffer.contents() + quadOffset(slot: slot))
             .bindMemory(to: QuadGPU.self, capacity: configuration.maxQuads)
         var quadCount = 0
         let atlasHeight = Float(atlases[slot].height)
@@ -273,38 +316,15 @@ public final class RAVEHoloRenderer {
                 quadCount += 1
             }
         }
-        guard quadCount > 0 else { return }
-
-        encoder.pushDebugGroup("RAVEHolo")
-        encoder.setRenderPipelineState(pipeline)
-        encoder.setDepthStencilState(depthState)
-        encoder.setCullMode(.none)
-        encoder.setArgumentTable(arguments, stages: [.vertex, .fragment])
-        arguments.setAddress(frameBuffer.gpuAddress + UInt64(slot * Self.frameStride), index: 0)
-        arguments.setAddress(panelBuffer.gpuAddress + UInt64(panelBase * Self.panelStride), index: 1)
-        arguments.setAddress(quadBuffer.gpuAddress + UInt64(quadBase * Self.quadStride), index: 2)
-        arguments.setTexture(atlases[slot].gpuResourceID, index: 0)
-        encoder.drawPrimitives(primitiveType: .triangle, vertexStart: 0, vertexCount: 6, instanceCount: quadCount)
-        encoder.popDebugGroup()
+        return quadCount
     }
 
-    /// Encode the scene's targets into a pass whose colour attachment 0 is
-    /// the drawable's tracking-areas texture (cleared to 0), same layout,
-    /// viewports, rate map and amplification as the colour pass.
-    /// `renderValues` maps a target id to the render value its tracking area
-    /// was given this frame (`RAVEHoloCompositor.registerTargets`); targets
-    /// without one are skipped. Returns how many were drawn. Call after, or
-    /// instead of, `encode` for the same scene and slot.
-    @discardableResult
-    public func encodeTargets(_ scene: RAVEHoloScene, renderValues: [UInt64: UInt32],
-                              encoder: MTL4RenderCommandEncoder,
-                              viewProjections: [simd_float4x4], slot: Int) -> Int {
-        guard let targetPipeline, let targetDepthState, let targetBuffer,
-              let first = viewProjections.first, !renderValues.isEmpty else { return 0 }
-        let slot = slot % configuration.slots
-        writeFrame(scene, viewProjections: viewProjections, first: first, slot: slot, time: nil)
-        let base = slot * configuration.maxTargets
-        let out = (targetBuffer.contents() + base * Self.quadStride)
+    /// The targets carrying a render value, written into the slot's target
+    /// buffer (with the panels they sit on). Returns how many.
+    private func prepareTargets(_ scene: RAVEHoloScene, renderValues: [UInt64: UInt32], slot: Int,
+                                into targetBuffer: MTLBuffer) -> Int {
+        writePanels(scene, slot: slot)
+        let out = (targetBuffer.contents() + targetOffset(slot: slot))
             .bindMemory(to: QuadGPU.self, capacity: configuration.maxTargets)
         var count = 0
         for (pi, panel) in scene.panels.prefix(configuration.maxPanels).enumerated() where panel.opacity > 0.01 {
@@ -316,34 +336,157 @@ public final class RAVEHoloRenderer {
                 count += 1
             }
         }
+        return count
+    }
+
+    /// Per-panel data both passes read. Writing it twice for one slot (the
+    /// target pass, or a second per-eye pass) writes the same bytes.
+    private func writePanels(_ scene: RAVEHoloScene, slot: Int) {
+        let panels = (panelBuffer.contents() + panelOffset(slot: slot))
+            .bindMemory(to: PanelGPU.self, capacity: configuration.maxPanels)
+        for (pi, panel) in scene.panels.prefix(configuration.maxPanels).enumerated() {
+            panels[pi] = PanelGPU(model: panel.transform, params: SIMD4(panel.opacity, panel.seed, max(0, panel.brightness), 0))
+        }
+    }
+
+    /// Per-frame constants. `viewProjections[1]` (the second amplified view)
+    /// falls back to the first for a one-view pass.
+    private func frameConstants(viewProjections: [simd_float4x4], time: Float) -> FrameGPU {
+        let first = viewProjections[0]
+        return FrameGPU(viewProjection: (first, viewProjections.count > 1 ? viewProjections[1] : first),
+                        params: SIMD4(time, style.scanlinePitch, style.scanlineDepth, style.flickerDepth))
+    }
+
+    // MARK: Metal 4
+
+    #if !targetEnvironment(simulator)
+    /// Encode `scene` into a configured Metal 4 encoder. `viewProjections`
+    /// are world → clip per view (reverse-Z), indexed by amplification id.
+    /// Panels or quads past the configured capacity are dropped.
+    public func encode(_ scene: RAVEHoloScene, encoder: MTL4RenderCommandEncoder,
+                       viewProjections: [simd_float4x4], slot: Int, time: Float) {
+        guard !scene.panels.isEmpty, !viewProjections.isEmpty else { return }
+        let slot = slot % configuration.slots
+        let quadCount = prepareScene(scene, slot: slot)
+        writeFrame(frameConstants(viewProjections: viewProjections, time: time), slot: slot)
+        guard quadCount > 0 else { return }
+
+        encoder.pushDebugGroup("RAVEHolo")
+        encoder.setRenderPipelineState(pipeline)
+        encoder.setDepthStencilState(depthState)
+        encoder.setCullMode(.none)
+        encoder.setArgumentTable(arguments, stages: [.vertex, .fragment])
+        arguments.setAddress(frameBuffer.gpuAddress + UInt64(slot * Self.frameStride), index: Bind.frame)
+        arguments.setAddress(panelBuffer.gpuAddress + UInt64(panelOffset(slot: slot)), index: Bind.panels)
+        arguments.setAddress(quadBuffer.gpuAddress + UInt64(quadOffset(slot: slot)), index: Bind.quads)
+        arguments.setTexture(atlases[slot].gpuResourceID, index: Bind.atlas)
+        encoder.drawPrimitives(primitiveType: .triangle, vertexStart: 0, vertexCount: 6, instanceCount: quadCount)
+        encoder.popDebugGroup()
+    }
+
+    /// Encode the scene's targets into a Metal 4 pass whose colour attachment
+    /// 0 is the drawable's tracking-areas texture (cleared to 0), same
+    /// layout, viewports, rate map and amplification as the colour pass.
+    /// `renderValues` maps a target id to the render value its tracking area
+    /// was given this frame (`RAVEHoloCompositor.registerTargets`); targets
+    /// without one are skipped. Returns how many were drawn. Call after, or
+    /// instead of, `encode` for the same scene and slot.
+    @discardableResult
+    public func encodeTargets(_ scene: RAVEHoloScene, renderValues: [UInt64: UInt32],
+                              encoder: MTL4RenderCommandEncoder,
+                              viewProjections: [simd_float4x4], slot: Int) -> Int {
+        guard let targetPipeline, let targetDepthState, let targetBuffer,
+              !viewProjections.isEmpty, !renderValues.isEmpty else { return 0 }
+        let slot = slot % configuration.slots
+        // The target pass does not animate: keep the colour pass's time.
+        let time = (frameBuffer.contents() + slot * Self.frameStride).bindMemory(to: FrameGPU.self, capacity: 1)
+            .pointee.params.x
+        writeFrame(frameConstants(viewProjections: viewProjections, time: time), slot: slot)
+        let count = prepareTargets(scene, renderValues: renderValues, slot: slot, into: targetBuffer)
         guard count > 0 else { return 0 }
         encoder.pushDebugGroup("RAVEHolo.targets")
         encoder.setRenderPipelineState(targetPipeline)
         encoder.setDepthStencilState(targetDepthState)
         encoder.setCullMode(.none)
         encoder.setArgumentTable(arguments, stages: [.vertex, .fragment])
-        arguments.setAddress(frameBuffer.gpuAddress + UInt64(slot * Self.frameStride), index: 0)
-        arguments.setAddress(panelBuffer.gpuAddress + UInt64(slot * configuration.maxPanels * Self.panelStride), index: 1)
-        arguments.setAddress(targetBuffer.gpuAddress + UInt64(base * Self.quadStride), index: 2)
+        arguments.setAddress(frameBuffer.gpuAddress + UInt64(slot * Self.frameStride), index: Bind.frame)
+        arguments.setAddress(panelBuffer.gpuAddress + UInt64(panelOffset(slot: slot)), index: Bind.panels)
+        arguments.setAddress(targetBuffer.gpuAddress + UInt64(targetOffset(slot: slot)), index: Bind.quads)
         encoder.drawPrimitives(primitiveType: .triangle, vertexStart: 0, vertexCount: 6, instanceCount: count)
         encoder.popDebugGroup()
         return count
     }
 
-    /// Per-frame and per-panel data both passes read. Writing it twice for
-    /// one slot writes the same bytes; `time: nil` (the target pass, which
-    /// does not animate) keeps the colour pass's.
-    private func writeFrame(_ scene: RAVEHoloScene, viewProjections: [simd_float4x4], first: simd_float4x4,
-                            slot: Int, time: Float?) {
-        let frame = (frameBuffer.contents() + slot * Self.frameStride).bindMemory(to: FrameGPU.self, capacity: 1)
-        let time = time ?? frame.pointee.params.x
-        frame.pointee = FrameGPU(viewProjection: (first, viewProjections.count > 1 ? viewProjections[1] : first),
-                                 params: SIMD4(time, style.scanlinePitch, style.scanlineDepth, style.flickerDepth))
-        let panels = (panelBuffer.contents() + slot * configuration.maxPanels * Self.panelStride)
-            .bindMemory(to: PanelGPU.self, capacity: configuration.maxPanels)
-        for (pi, panel) in scene.panels.prefix(configuration.maxPanels).enumerated() {
-            panels[pi] = PanelGPU(model: panel.transform, params: SIMD4(panel.opacity, panel.seed, max(0, panel.brightness), 0))
-        }
+    /// The Metal 4 path reads the frame constants by address, from the slot's
+    /// region of the frame buffer.
+    private func writeFrame(_ frame: FrameGPU, slot: Int) {
+        (frameBuffer.contents() + slot * Self.frameStride).bindMemory(to: FrameGPU.self, capacity: 1).pointee = frame
+    }
+    #endif
+
+    // MARK: Metal 3
+
+    /// Encode `scene` into a configured classic (Metal 3) encoder.
+    /// `viewProjections` are world → clip per view (reverse-Z), indexed by
+    /// amplification id: one matrix for a one-view pass (the host's per-eye
+    /// passes, `maxViewCount` 1), two for an amplified stereo pass. They are
+    /// copied into the encoder (`setVertexBytes`), so calling this once per
+    /// eye pass with the same scene and slot draws each eye with its own
+    /// matrix. Grows the atlas when the font did (no `allocations` step).
+    /// Panels or quads past the configured capacity are dropped.
+    public func encode(_ scene: RAVEHoloScene, encoder: any MTLRenderCommandEncoder,
+                       viewProjections: [simd_float4x4], slot: Int, time: Float) {
+        guard !scene.panels.isEmpty, !viewProjections.isEmpty else { return }
+        let slot = slot % configuration.slots
+        growAtlasesIfNeeded()
+        let quadCount = prepareScene(scene, slot: slot)
+        guard quadCount > 0 else { return }
+        var frame = frameConstants(viewProjections: viewProjections, time: time)
+
+        encoder.pushDebugGroup("RAVEHolo")
+        encoder.setRenderPipelineState(pipeline)
+        encoder.setDepthStencilState(depthState)
+        encoder.setCullMode(.none)
+        encoder.setVertexBytes(&frame, length: MemoryLayout<FrameGPU>.stride, index: Bind.frame)
+        encoder.setFragmentBytes(&frame, length: MemoryLayout<FrameGPU>.stride, index: Bind.frame)
+        encoder.setVertexBuffer(panelBuffer, offset: panelOffset(slot: slot), index: Bind.panels)
+        encoder.setFragmentBuffer(panelBuffer, offset: panelOffset(slot: slot), index: Bind.panels)
+        encoder.setVertexBuffer(quadBuffer, offset: quadOffset(slot: slot), index: Bind.quads)
+        encoder.setFragmentBuffer(quadBuffer, offset: quadOffset(slot: slot), index: Bind.quads)
+        encoder.setFragmentTexture(atlases[slot], index: Bind.atlas)
+        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6, instanceCount: quadCount)
+        encoder.popDebugGroup()
+    }
+
+    /// Encode the scene's targets into a classic (Metal 3) pass whose colour
+    /// attachment 0 is the drawable's tracking-areas texture (cleared to 0),
+    /// same layout, viewport and rate map as the colour pass; one call per
+    /// eye pass for a per-eye host, like `encode`. `renderValues` maps a
+    /// target id to the render value its tracking area was given this frame
+    /// (`RAVEHoloCompositor.registerTargets`); targets without one are
+    /// skipped. Returns how many were drawn.
+    @discardableResult
+    public func encodeTargets(_ scene: RAVEHoloScene, renderValues: [UInt64: UInt32],
+                              encoder: any MTLRenderCommandEncoder,
+                              viewProjections: [simd_float4x4], slot: Int) -> Int {
+        guard let targetPipeline, let targetDepthState, let targetBuffer,
+              !viewProjections.isEmpty, !renderValues.isEmpty else { return 0 }
+        let slot = slot % configuration.slots
+        let count = prepareTargets(scene, renderValues: renderValues, slot: slot, into: targetBuffer)
+        guard count > 0 else { return 0 }
+        // Only the vertex stage reads the frame; time does not matter here.
+        var frame = frameConstants(viewProjections: viewProjections, time: 0)
+        encoder.pushDebugGroup("RAVEHolo.targets")
+        encoder.setRenderPipelineState(targetPipeline)
+        encoder.setDepthStencilState(targetDepthState)
+        encoder.setCullMode(.none)
+        encoder.setVertexBytes(&frame, length: MemoryLayout<FrameGPU>.stride, index: Bind.frame)
+        encoder.setVertexBuffer(panelBuffer, offset: panelOffset(slot: slot), index: Bind.panels)
+        encoder.setVertexBuffer(targetBuffer, offset: targetOffset(slot: slot), index: Bind.quads)
+        encoder.setFragmentBuffer(targetBuffer, offset: targetOffset(slot: slot), index: Bind.quads)
+        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6, instanceCount: count)
+        encoder.popDebugGroup()
+        return count
     }
 
     // Mirrors HoloFrame / HoloPanelGPU / HoloQuadGPU in the shader source.

@@ -53,7 +53,7 @@ let package = Package(
         .target(name: "RAVERig"),
         .testTarget(name: "RAVERigTests", dependencies: ["RAVERig"]),
         // In-world holographic UI: panels, gauges and SDF text drawn in Metal
-        // into a pass the host app owns (Compositor Services has no RealityKit,
+        // (a Metal 4 or a classic Metal 3 encoder) into a pass the host app owns (Compositor Services has no RealityKit,
         // so this is how an immersive Metal app gets hand- and object-anchored
         // readouts). Layout and the glyph atlas are CPU-side and host-tested;
         // the renderer compiles its shader source at runtime.
@@ -70,8 +70,9 @@ let package = Package(
         // ahead of the viewer, and whether anyone can see it. The RealityKit
         // counterpart of RAVEHolo, sharing its palm anchor (so the
         // placement maths exists once for Metal and RealityKit hosts). It
-        // lives in RAVEInput, not RAVEHolo: RAVEHolo's Metal 4 renderer does
-        // not build for the visionOS simulator. The
+        // lives in RAVEInput, not RAVEHolo: RAVEPanel has no use for a Metal
+        // renderer (RAVEHolo's Metal 4 half does not build for the visionOS
+        // simulator; its Metal 3 half does). The
         // rules are framework-free and host-tested; the entity half is
         // visionOS-only. Content-agnostic: never imports RAVESDK.
         // It also draws a sleeve (RAVESleeve) as flat SwiftUI tiles, hence that

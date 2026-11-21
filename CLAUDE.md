@@ -55,7 +55,7 @@ sits behind `RAVEHandInputProvider`, which returns `RAVENoHandInput` off-visionO
 | `RAVEInput` | Hand + controller sensing, pinch/joystick/palm geometry, binding tables, tracked controllers (PSVR2 Sense; Quest Touch over the LAN via Controller Bridge), physical mouse (`RAVEMouseSource`), the mouse-catcher rule for immersive spaces (`RAVEMouseCatcherRule`), a whole body from PoseHub's cameras (`RAVEBodyStreamSource`, see "Body stream") |
 | `RAVEDiagnostics` | Frame profiler, metric collector, feed gating, HUD views |
 | `RAVERig` | Skeleton geometry, humanoid inference, FABRIK, pose solving, leg stepping, jiggle bones (`JiggleBones`/`JiggleSpec`: secondary motion a character asks for), the procedural layers every body gets on a pose it owns (`BodyLayers`: the head turning to look, the tail carried, swung, simulated and held by a hand, the soft parts, and where hands touch the body (`TouchLayer`: touches, pushes that move the hips, pats on the head); one stack for a companion, a performer and an ambient character), a tracked performer driving a humanoid (`PerformerRig`, head + hands, mirrored or not, or placed as the performer's own body so its hands land on theirs, legs folded when they sit, legs walking from a `PerformerLowerBody`), and that lower body made up from the head (`PerformerGait`: steps in time with the head's bob; its pelvis and feet are tracker poses, meant for Longwave's PC VR too), and that lower body measured (`TrackedLegs`: planted feet pinned, gaps held, faded against the gait with `PerformerLowerBody.mix`) — shipping, see README |
-| `RAVEHolo` | In-world holographic UI for Metal hosts: SDF glyph atlas (CoreText, no font shipped; grows on demand with any script, see "RAVEHolo: text in any script"), panel/gauge/text scene, Metal 4 renderer drawing into a pass the host owns. Shader source compiles at runtime (SwiftPM's CLI builds no `.metal`); `RAVEHOLO_SNAPSHOT=/x.png swift test --filter RAVEHolo` renders a sample panel to look at. Renderer is `@available(macOS 26)` (Metal 4) without raising the package floor. Also interactive: pinchable targets (Compositor Services tracking areas + a CPU ray hit-test), widgets/stack layout, and a palm anchor (`RAVEHoloPalmAnchor`, an alias of RAVEInput's `RAVEPalmAnchor`, shared with `RAVEPanel`) — see "RAVEHolo: interactive panels". Draws a `RAVESleeve` for Metal hosts (`RAVEHoloSleeve`, `RAVEHoloSleeveHost`; see "RAVEHolo: the sleeve"), with SF Symbols from the atlas. Depends on `RAVEInput` (the anchor), `RAVESleeve` (re-exported) and DebugLog. Consumers: LambdaVision (HEV HUD + developer palm debug panel), Oneiros (the wrist sleeve on its Metal host, the first wearer of the holo sleeve) |
+| `RAVEHolo` | In-world holographic UI for Metal hosts: SDF glyph atlas (CoreText, no font shipped; grows on demand with any script, see "RAVEHolo: text in any script"), panel/gauge/text scene, one renderer drawing into a pass the host owns through **either a Metal 4 or a classic Metal 3 encoder** (see "RAVEHolo: Metal 4 and Metal 3 hosts"). Shader source compiles at runtime (SwiftPM's CLI builds no `.metal`); `RAVEHOLO_SNAPSHOT=/x.png swift test --filter RAVEHolo` renders a sample panel to look at. Renderer is `@available(macOS 26)` without raising the package floor; its Metal 4 half is compiled out for the simulator, so the target builds there (Metal 3 path only). Also interactive: pinchable targets (Compositor Services tracking areas + a CPU ray hit-test), widgets/stack layout, and a palm anchor (`RAVEHoloPalmAnchor`, an alias of RAVEInput's `RAVEPalmAnchor`, shared with `RAVEPanel`) — see "RAVEHolo: interactive panels". Draws a `RAVESleeve` for Metal hosts (`RAVEHoloSleeve`, `RAVEHoloSleeveHost`; see "RAVEHolo: the sleeve"), with SF Symbols from the atlas. Depends on `RAVEInput` (the anchor), `RAVESleeve` (re-exported) and DebugLog. Consumers: LambdaVision (HEV HUD + developer palm debug panel), Oneiros (the wrist sleeve on its Metal host, the first wearer of the holo sleeve), both Metal 4; Longwave's PCVR shell (Shell A) is the Metal 3 host it was added for |
 | `RAVEPanel` | Any SwiftUI view as a panel in a RealityKit scene: chrome, the attachment hosting fix, world / palm / head-follow placing, and a visibility verdict to pause content by; also draws a `RAVESleeve` (`RAVESleevePanels`, `RAVESleeveHost`). Rules host-tested, entity half visionOS-only. Depends on `RAVEInput` for the palm anchor and on `RAVESleeve`. See "About `RAVEPanel`". Consumers: spatial-ai-character, Longwave, Hypnos (the sleeve), Oneiros (the wrist sleeve on its RealityKit host), Nexus |
 | `RAVESleeve` | A HUD worn on the forearm, replacing the palm-anchored panels: `RAVESleeveFrame` (the arm as a coordinate system, from the hand skeleton's `forearmWrist` / `forearmArm` joints), `RAVESleeveArmGate` (drops readings that could not be true), `RAVESleeveFollower` (one-euro filter: on the arm in motion, still at rest), `RAVESleeveSteadier` (steadies it by degrees as the other hand nears and at rest), `RAVESleeveLayout` (Codable pages of tiles on the outer and inner face: label, gauge, button, toggle, hold, slider, page, radial, dock, custom), `RAVESleeve` (faces that show as the arm turns, flat tile placement, presses from gaze + pinch and from a fingertip coming down through a tile, events), `RAVESleeveRadial` (a radial menu travel, a stick, gaze and touch all drive), docked panels, `RAVESleevePresets.mediaRemote`, `RAVESleeveStrings` (its own words, from a String Catalog). Foundation + simd, host-tested, draws nothing. Depends on `RAVEInput`. See "About `RAVESleeve`". Drawn by `RAVEPanel` (RealityKit) and `RAVEHolo` (Metal). Consumers: through RAVEPanel, Hypnos (`ForearmSleeve`: a media remote and a photo remote), Longwave (`PCVRSleeve`), spatial-ai-character (`StreamSleeve`, `CharacterHandWheel`); through both RAVEPanel and RAVEHolo, Oneiros (`WristSleeve`, one layout for its two hosts) |
 | `RAVESharedSpace` | Several apps in one immersive space as modules of one process: `RAVESpaceModule` (what an app implements: content under a root the host gives it), `RAVESpaceBroker` (open while anyone wants it), `RAVESpacePolicy` (the space's one immersion style, arm visibility and surroundings, from all members and the host's own `RAVESpaceHostSurroundings`), `RAVEPassthroughFilter` (the passthrough looks a wearer picks: tints, three darkenings, a custom tint; framework-free, with SwiftUI effects and pickers in `RAVEPassthroughFilterViews`), `RAVESpatialServices` (one ARKit session), `RAVESpaceHost`/`RAVESpaceView` (per-module roots, taps routed to their module). Policy, broker and filter catalog host-tested. Consumers: Nexus; spatial-ai-character and Hypnos as its modules, and both link it in their own visionOS builds for the passthrough filters. See "About `RAVESharedSpace`" |
@@ -162,8 +162,9 @@ RealityKit-host counterpart of `RAVEHolo`, which draws panels for Metal hosts.
 
 **The palm anchor is shared with RAVEHolo, and lives in RAVEInput** as `RAVEPalmAnchor`,
 aliased in RAVEHolo as `RAVEHoloPalmAnchor` so Oneiros and LambdaVision did not change. It
-moved there because RAVEHolo's Metal 4 renderer does not build for the visionOS simulator.
-A RealityKit app linking RAVEHolo just for the anchor would lose its simulator build.
+moved there because RAVEHolo's Metal 4 renderer did not build for the visionOS simulator
+(since 2026-11-21 the target does, Metal 3 path only, but RAVEPanel still has no reason to
+link a renderer).
 
 **The hosting fix it carries** (measured on the AVP, 2026-09-28): a
 `ViewAttachmentComponent` added from outside SwiftUI is put into a window only when the
@@ -815,6 +816,48 @@ layout.
 **Unverified on device:** everything except what the probe proved (hover, pinch routing, no
 world tap behind the panel). The separate target pass, the anchor tuning and the layout
 sizes are Mac-tested only.
+
+### RAVEHolo: Metal 4 and Metal 3 hosts
+
+Added 2026-11-21 for Longwave's PCVR shell (Shell A, `Longwave/Foveated/Shell/PCVRShellRenderer.swift`),
+which renders with classic Metal and stays that way. `RAVEHoloRenderer` has one set of pipelines
+(classic `MTLRenderPipelineState`s, which both APIs take), buffers, atlas and capacity rules, and two
+pairs of entry points that differ only in binding:
+
+| | Metal 4 | Metal 3 |
+|---|---|---|
+| encoder | `encode(_:encoder: MTL4RenderCommandEncoder, viewProjections:slot:time:)`, `encodeTargets(_:renderValues:encoder: MTL4RenderCommandEncoder, viewProjections:slot:)` | same names, `encoder: any MTLRenderCommandEncoder` |
+| binding | argument table by GPU address | `setVertexBytes` (frame constants, index 0), `setVertex/FragmentBuffer` (panels 1, quads 2), `setFragmentTexture` (atlas 0) |
+| residency | host adds `allocations` to its residency set every frame, after building the scene, before `encode` (this is also where a grown atlas is made) | automatic; `encode` grows the atlas itself. Use a command buffer that retains its references (`makeCommandBuffer()`), which keeps a replaced atlas alive |
+| simulator | compiled out (no Metal 4 in the simulator SDKs) | builds |
+| hosts | LambdaVision, Oneiros | Longwave Shell A |
+
+**Use the API your command buffer is.** Never both in one renderer per frame: the Metal 4 path reads
+the frame constants from the slot's buffer, the Metal 3 path passes them with each call.
+
+**Configure it for the pass.** `maxViewCount` 2 for one amplified stereo pass, 1 for one pass per eye.
+`depthFormat: .invalid` for a pass without a depth attachment (nothing is tested or written then,
+whatever `depthTest`/`depthWrite` say); `.depth32Float` with `depthTest` (reverse-Z `>=`) and
+`depthWrite` for a pass that has one. Colour format and sample count must match the pass too.
+
+**Metal 3 Compositor Services host checklist (one pass per eye):**
+1. One renderer per pass shape: `Configuration(colorFormat: .bgra8Unorm_srgb, depthFormat: .invalid or
+   .depth32Float, maxViewCount: 1, slots: <frames in flight>, depthTest:, depthWrite:, trackingFormat:)`.
+2. Per frame, build one `RAVEHoloScene` (panels, the sleeve's `panels(font:)`) and pick the slot for
+   this frame.
+3. Per eye view: in that view's colour pass (load, don't clear; its viewport and rate map set),
+   `encode(scene, encoder:, viewProjections: [thatEyesViewProjection], slot:, time:)`. Same scene and
+   slot for both eyes: the panel and quad data are the same bytes, only the matrix differs, and it travels
+   with the call.
+4. Tracking areas: `RAVEHoloCompositor.registerTargets` once per drawable, then per eye a classic pass
+   over that view's slice of `drawable.trackingAreasTextures`, cleared to 0, same viewport and rate map,
+   and `encodeTargets(scene, renderValues:, encoder:, viewProjections: [thatEye], slot:)`. Steps 1, 3
+   and 4 of "Interactive panels" apply unchanged.
+5. No residency step, no `allocations`.
+
+Tested on the Mac (`RAVEHoloMetal3Tests`: a pass without depth, per-eye passes landing at their own
+matrices, the depth test hiding the panel behind nearer depth, atlas growth without `allocations`, the
+target pass). **Unverified on device** until Shell A draws with it.
 
 ### RAVEHolo: the sleeve
 

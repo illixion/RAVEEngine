@@ -12,7 +12,10 @@ import Metal
 /// Host checklist (see RAVEEngine's CLAUDE.md, "Interactive panels"):
 /// 1. `configureTrackingAreas` in the layer configuration.
 /// 2. Per drawable: `registerTargets`, then `RAVEHoloRenderer.encodeTargets`
-///    into a pass over `drawable.trackingAreasTextures[0]`.
+///    into a pass over `drawable.trackingAreasTextures[0]` (one amplified
+///    pass on Metal 4; a Metal 3 host drawing one pass per eye calls the
+///    classic-encoder `encodeTargets` once per eye over that view's slice,
+///    with that eye's single view-projection).
 /// 3. `onSpatialEvent`: route an event whose tracking-area identifier is a
 ///    target id to the control first, and only the rest to the world.
 /// 4. `.persistentSystemOverlays(.hidden)` on the `CompositorLayer` content
