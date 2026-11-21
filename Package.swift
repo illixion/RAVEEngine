@@ -29,6 +29,7 @@ let package = Package(
         .library(name: "RAVEFoveatedGaze", targets: ["RAVEFoveatedGaze"]),
         .library(name: "RAVEGuardian", targets: ["RAVEGuardian"]),
         .library(name: "RAVEStage", targets: ["RAVEStage"]),
+        .library(name: "RAVEActivityEnergy", targets: ["RAVEActivityEnergy"]),
     ],
     // The one external dependency: RAVEInput hands its diagnostics over as
     // log messages, so each value keeps its own privacy (a Quest's address and
@@ -142,5 +143,15 @@ let package = Package(
         // Oneiros is the candidate second.
         .target(name: "RAVEStage", dependencies: [.product(name: "DebugLog", package: "DebugTrace")]),
         .testTarget(name: "RAVEStageTests", dependencies: ["RAVEStage"]),
+        // Active energy from head and hand motion during VR play, for saving
+        // fitnessGaming workouts to Health (visionOS has no HKWorkoutSession, so
+        // no heart rate): windowed head speed, vertical work and head-relative
+        // hand speed, mapped to METs anchored on the Compendium and VR Health
+        // Institute figures, then kcal from body mass. Foundation + simd only, an
+        // isolation-free Codable value type, host-tested. The HealthKit writing
+        // is RAVESDK's. Consumers: Longwave (PCVR) first; spatial-ai-character,
+        // Oneiros and LambdaVision planned.
+        .target(name: "RAVEActivityEnergy"),
+        .testTarget(name: "RAVEActivityEnergyTests", dependencies: ["RAVEActivityEnergy"]),
     ]
 )
