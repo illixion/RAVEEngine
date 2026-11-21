@@ -28,13 +28,16 @@ public struct RAVEStageRoomChunk: Sendable {
     public let boundsMax: SIMD3<Float>
     public let walkableBoundsMin: SIMD3<Float>
     public let walkableBoundsMax: SIMD3<Float>
+    /// Walls, ceiling, doors, windows: what stands between two rooms.
+    public let architectureIndices: [UInt32]
 
     public var hasWalkable: Bool { !walkableIndices.isEmpty }
 
     /// `walkable(face)` says whether triangle `face` (indices `3*face ..< 3*face+3`)
     /// is floor or stairs. Triangles naming a vertex out of range are dropped
     /// from the walkable set.
-    public init(id: UUID, worldVertices: [SIMD3<Float>], indices: [UInt32], walkable: (Int) -> Bool) {
+    public init(id: UUID, worldVertices: [SIMD3<Float>], indices: [UInt32], walkable: (Int) -> Bool,
+                architecture: (Int) -> Bool = { _ in false }) {
         self.id = id
         var bMin = SIMD3<Float>(repeating: .greatestFiniteMagnitude)
         var bMax = -bMin
@@ -43,12 +46,15 @@ public struct RAVEStageRoomChunk: Sendable {
             bMax = simd_max(bMax, w)
         }
         var walkableIndices: [UInt32] = []
+        var architectureIndices: [UInt32] = []
         var wMin = SIMD3<Float>(repeating: .greatestFiniteMagnitude)
         var wMax = -wMin
         let count = worldVertices.count
         for face in 0..<(indices.count / 3) {
             let i0 = indices[face * 3], i1 = indices[face * 3 + 1], i2 = indices[face * 3 + 2]
-            guard Int(i0) < count, Int(i1) < count, Int(i2) < count, walkable(face) else { continue }
+            guard Int(i0) < count, Int(i1) < count, Int(i2) < count else { continue }
+            if architecture(face) { architectureIndices.append(contentsOf: [i0, i1, i2]) }
+            guard walkable(face) else { continue }
             walkableIndices.append(contentsOf: [i0, i1, i2])
             let v0 = worldVertices[Int(i0)], v1 = worldVertices[Int(i1)], v2 = worldVertices[Int(i2)]
             wMin = simd_min(wMin, simd_min(v0, simd_min(v1, v2)))
@@ -57,6 +63,7 @@ public struct RAVEStageRoomChunk: Sendable {
         self.worldVertices = worldVertices
         self.allIndices = indices
         self.walkableIndices = walkableIndices
+        self.architectureIndices = architectureIndices
         self.boundsMin = bMin
         self.boundsMax = bMax
         self.walkableBoundsMin = wMin
@@ -214,6 +221,37 @@ public enum RAVEStageRaycast {
             }
         }
         return nil
+    }
+
+    /// Whether the room's architecture (walls, ceiling, doors, windows) crosses the segment from
+    /// `from` to `to`, ignoring the last `margin` meters at each end (a probe by a wall, a
+    /// character leaning on one).
+    public static func architectureBlocks(from: SIMD3<Float>, to: SIMD3<Float>,
+                                          chunks: [RAVEStageRoomChunk], margin: Float = 0.15) -> Bool {
+        let delta = to - from
+        let length = simd_length(delta)
+        guard length > 2 * margin else { return false }
+        let dir = delta / length
+        let invDir = SIMD3<Float>(
+            abs(dir.x) > 1e-6 ? 1 / dir.x : (dir.x >= 0 ? 1e6 : -1e6),
+            abs(dir.y) > 1e-6 ? 1 / dir.y : (dir.y >= 0 ? 1e6 : -1e6),
+            abs(dir.z) > 1e-6 ? 1 / dir.z : (dir.z >= 0 ? 1e6 : -1e6)
+        )
+        for chunk in chunks where !chunk.architectureIndices.isEmpty {
+            guard intersectsAABB(origin: from, invDir: invDir, bMin: chunk.boundsMin, bMax: chunk.boundsMax,
+                                 maxT: length) else { continue }
+            let verts = chunk.worldVertices, indices = chunk.architectureIndices
+            var i = 0
+            while i + 2 < indices.count {
+                if let t = intersectTriangle(origin: from, dir: dir, v0: verts[Int(indices[i])],
+                                             v1: verts[Int(indices[i + 1])], v2: verts[Int(indices[i + 2])]),
+                   t > margin, t < length - margin {
+                    return true
+                }
+                i += 3
+            }
+        }
+        return false
     }
 
     // MARK: - Primitives

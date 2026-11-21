@@ -52,9 +52,9 @@ extension RAVEStageRoomChunk {
             return SIMD3(w.x, w.y, w.z)
         }
         let classes = RAVEStageRoomClasses.faceClasses(geometry)
-        self.init(id: anchor.id, worldVertices: vertices, indices: geometry.faces.raveStageIndices()) { face in
-            face < classes.count && RAVEStageRoomClasses.isWalkable(classes[face])
-        }
+        self.init(id: anchor.id, worldVertices: vertices, indices: geometry.faces.raveStageIndices(),
+                  walkable: { face in face < classes.count && RAVEStageRoomClasses.isWalkable(classes[face]) },
+                  architecture: { face in face < classes.count && RAVEStageRoomClasses.isArchitecture(classes[face]) })
     }
 }
 

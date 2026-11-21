@@ -37,6 +37,57 @@ import simd
         #expect(g.z > 1 && g.x < 1)
     }
 
+    @Test func dimLightKeepsItsColour() {
+        // A dark bathroom's probe: a weak warm lamp. Neutralising it turned the character blue.
+        let dim = SIMD3<Float>(0.004, 0.002, 0.001)
+        #expect(simd_distance(RAVEStageProbeProcessor.chromaticAdaptationGain(meanRGB: dim), .one) < 1e-4)
+        // However strong the cast, no channel more than doubles.
+        let orange = SIMD3<Float>(0.9, 0.3, 0.01)
+        #expect(RAVEStageProbeProcessor.chromaticAdaptationGain(meanRGB: orange, strength: 1).max() <= 2.0 * 1.6)
+    }
+
+    private func probe(at x: Float, _ rgb: SIMD3<Float>, t: Double) -> RAVEStageLightSample {
+        var m = matrix_identity_float4x4
+        m.columns.3 = SIMD4(x, 1.5, 0, 1)
+        return RAVEStageProbeProcessor.processCubeFaces(constantFaces(rgb, size: 4), size: 4,
+                                                         originFromAnchor: m, cameraScaleReference: 1,
+                                                         isDisplayP3: false, whiteBalanceStrength: 0, timestamp: t)
+    }
+
+    @Test func walkingIntoADarkRoomKeepsTheLitOne() {
+        // Corridor probes at x 0 and 1, then the wearer walks into a dark room at x 2 and 2.8.
+        let state = RAVEStageEnvironmentLighting()
+        state.ingest(probe(at: 0, SIMD3(1, 1, 1), t: 0))
+        state.ingest(probe(at: 1, SIMD3(1, 1, 1), t: 2))
+        state.ingest(probe(at: 2.0, SIMD3(0.05, 0.05, 0.05), t: 30))
+        state.ingest(probe(at: 2.8, SIMD3(0.05, 0.05, 0.05), t: 31))
+        #expect(state.cachedProbeCount == 4)
+    }
+
+    @Test func aLightSwitchForgetsOlderProbesNearby() {
+        let state = RAVEStageEnvironmentLighting()
+        state.ingest(probe(at: 0, SIMD3(1, 1, 1), t: 0))
+        state.ingest(probe(at: 10, SIMD3(1, 1, 1), t: 1))
+        state.ingest(probe(at: 1, SIMD3(1, 1, 1), t: 20))
+        state.ingest(probe(at: 1.1, SIMD3(0.05, 0.05, 0.05), t: 22))  // standing still, lights off
+        // The probe at 0 (older, near) goes; the far one at 10 stays; 1.1 merged into 1's cell.
+        #expect(state.cachedProbeCount == 2)
+    }
+
+    @Test func aProbeBehindAWallBarelyCounts() {
+        // Character in the lit corridor at x 0; the wearer, in a dark room behind a wall at x 1.5,
+        // sent the newest probe. The corridor probe is older and farther but in sight.
+        let state = RAVEStageEnvironmentLighting()
+        state.ingest(probe(at: -1.2, SIMD3(1, 1, 1), t: 0))
+        state.ingest(probe(at: 2.0, SIMD3(0.02, 0.02, 0.02), t: 60))
+        let wallX: Float = 1.5
+        state.step(dt: 0.016, characterPos: SIMD3(0.8, 1, 0), now: 60) { probe, point in
+            (probe.x - wallX) * (point.x - wallX) > 0
+        }
+        #expect(state.visibleProbeCount == 1)
+        #expect(state.smoothedSH.c0.x > 0.5)
+    }
+
     @Test func hemisphereMatchesSkyAndGround() {
         let sh = RAVEStageSH.hemisphere(sky: SIMD3(1, 1, 1), ground: SIMD3(0, 0, 0))
         #expect(simd_distance(sh.evaluate(normal: SIMD3(0, 1, 0)), SIMD3(1, 1, 1)) < 1e-6)
@@ -95,6 +146,16 @@ import simd
             id: UUID(), worldVertices: [SIMD3(0, 0.75, 0), SIMD3(1, 0.75, 0), SIMD3(1, 0.75, 1), SIMD3(0, 0.75, 1)],
             indices: [0, 1, 2, 0, 2, 3]) { _ in false }
         return [floor, table]
+    }
+
+    @Test func aWallBlocksTheSegmentButNotItsEnds() {
+        let wall = RAVEStageRoomChunk(
+            id: UUID(), worldVertices: [SIMD3(1, 0, -2), SIMD3(1, 0, 2), SIMD3(1, 3, 2), SIMD3(1, 3, -2)],
+            indices: [0, 1, 2, 0, 2, 3], walkable: { _ in false }, architecture: { _ in true })
+        #expect(RAVEStageRaycast.architectureBlocks(from: SIMD3(0, 1.5, 0), to: SIMD3(2, 1, 0), chunks: [wall]))
+        #expect(!RAVEStageRaycast.architectureBlocks(from: SIMD3(0, 1.5, 0), to: SIMD3(0.9, 1, 0), chunks: [wall]))
+        // Furniture isn't architecture.
+        #expect(!RAVEStageRaycast.architectureBlocks(from: SIMD3(0, 1, 0.5), to: SIMD3(0, 0.5, 0.5), chunks: room()))
     }
 
     @Test func rayFromTheEyeLandsOnTheFloor() {

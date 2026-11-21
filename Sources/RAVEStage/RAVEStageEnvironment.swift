@@ -77,16 +77,25 @@ public enum RAVEStageProbeProcessor {
     /// Computes a clamped partial Von Kries white-balance gain from the probe's
     /// mean linear sRGB radiance, preserving overall luminance while softening
     /// extreme color casts (e.g. 2500K tungsten bulbs).
+    /// Below this mean luminance a probe gets no white balance, fading in up to `adaptationFullLuma`:
+    /// in a dim room the 8x8 probe's colour is mostly a weak warm lamp and noise, so neutralising it
+    /// turned the character blue (a dark bathroom, 2026-11-21), and passthrough doesn't neutralise
+    /// dim scenes that way either.
+    public static let adaptationMinLuma: Float = 0.004
+    public static let adaptationFullLuma: Float = 0.03
+
     public static func chromaticAdaptationGain(meanRGB: SIMD3<Float>,
                                         strength: Float = defaultWhiteBalanceStrength) -> SIMD3<Float> {
         let luma = 0.2126 * meanRGB.x + 0.7152 * meanRGB.y + 0.0722 * meanRGB.z
+        let t = simd_clamp((luma - adaptationMinLuma) / (adaptationFullLuma - adaptationMinLuma), 0, 1)
+        let strength = strength * t * t * (3 - 2 * t)
         guard luma > 1e-4, strength > 0 else { return .one }
         let full = SIMD3<Float>(
             luma / max(meanRGB.x, luma * 0.15),
             luma / max(meanRGB.y, luma * 0.15),
             luma / max(meanRGB.z, luma * 0.15)
         )
-        let clamped = simd_clamp(full, SIMD3(repeating: 0.4), SIMD3(repeating: 2.8))
+        let clamped = simd_clamp(full, SIMD3(repeating: 0.5), SIMD3(repeating: 2.0))
         let blended = simd_mix(SIMD3<Float>(repeating: 1.0), clamped, SIMD3(repeating: simd_clamp(strength, 0, 1)))
         // Re-normalize gain so mean luminance stays identical before and after white balance.
         let adapted = meanRGB * blended
@@ -512,8 +521,21 @@ public final class RAVEStageEnvironmentLighting {
 
     private static let maxCachedProbes = 24
     private static let cellMergeRadius: Float = 0.65
+    private static let switchStillRadius: Float = 0.35
+    private static let switchReach: Float = 4.0
+    /// A probe whose line to the lit point crosses a wall counts this much.
+    static let blockedWeight: Float = 0.02
+
+    static func luma(_ c: SIMD3<Float>) -> Float { 0.2126 * c.x + 0.7152 * c.y + 0.0722 * c.z }
 
     private var cache: [RAVEStageLightSample] = []
+    /// The last probe ARKit sent: a light switch is a change while the wearer stays put.
+    private var lastIngested: RAVEStageLightSample?
+    /// Whether each cached probe (by timestamp) sees the lit point, refreshed every so often.
+    private var visibility: [Double: Bool] = [:]
+    private var visibilityPoint: SIMD3<Float>?
+    private var visibilityAt: Double = 0
+    public private(set) var visibleProbeCount = 0
     public private(set) var activeProbe: RAVEStageLightSample?
     public private(set) var previousTexture: MTLTexture?
     private(set) var previousInvRot0 = SIMD3<Float>(1, 0, 0)
@@ -532,22 +554,32 @@ public final class RAVEStageEnvironmentLighting {
     private var hasInitializedSmoothing = false
 
     public var cachedProbeCount: Int { cache.count }
+
+    /// Each cached probe: where it was captured, how old, how bright, and whether it sees the lit point.
+    public func probeSummaries(now: Double = CACurrentMediaTime()) -> [(position: SIMD3<Float>, age: Double, luma: Float, seen: Bool)] {
+        cache.map { ($0.worldPosition, now - $0.timestamp, Self.luma($0.meanRadiance), visibility[$0.timestamp] ?? true) }
+    }
     public var hasLiveProbe: Bool { activeProbe?.texture != nil }
 
     public func ingest(_ sample: RAVEStageLightSample) {
-        // Detect a room-wide lighting change (e.g. flipping a light switch) when a
-        // fresh probe at a previously visited spot shifts brightness by >40%.
-        if let nearby = cache.min(by: {
-            simd_distance($0.worldPosition, sample.worldPosition) < simd_distance($1.worldPosition, sample.worldPosition)
-        }), simd_distance(nearby.worldPosition, sample.worldPosition) < 1.5 {
-            let oldLuma = max(0.2126 * nearby.meanRadiance.x + 0.7152 * nearby.meanRadiance.y + 0.0722 * nearby.meanRadiance.z, 1e-4)
-            let newLuma = max(0.2126 * sample.meanRadiance.x + 0.7152 * sample.meanRadiance.y + 0.0722 * sample.meanRadiance.z, 1e-4)
-            let ratio = max(newLuma / oldLuma, oldLuma / newLuma)
-            if ratio > 1.4 {
-                // Prune stale probes captured before the lighting change.
-                cache.removeAll { sample.timestamp - $0.timestamp > 12.0 }
+        // A light switched on or off: the brightness changed by >40% while the wearer
+        // stayed put. Walking from a lit corridor into a dark bathroom changes it as much,
+        // but by moving; comparing against the nearest cached probe (as before) took that
+        // for a switch and dropped every older probe, the corridor's included.
+        if let last = lastIngested,
+           simd_distance(last.worldPosition, sample.worldPosition) < Self.switchStillRadius,
+           sample.timestamp - last.timestamp < 8 {
+            let oldLuma = max(Self.luma(last.meanRadiance), 1e-4)
+            let newLuma = max(Self.luma(sample.meanRadiance), 1e-4)
+            if max(newLuma / oldLuma, oldLuma / newLuma) > 1.4 {
+                // The switch lights its own surroundings: forget older probes near it only.
+                cache.removeAll {
+                    sample.timestamp - $0.timestamp > 12.0
+                        && simd_distance($0.worldPosition, sample.worldPosition) < Self.switchReach
+                }
             }
         }
+        lastIngested = sample
 
         // Replace an existing probe in the same spatial cell, else append.
         if let idx = cache.firstIndex(where: { simd_distance($0.worldPosition, sample.worldPosition) < Self.cellMergeRadius }) {
@@ -564,13 +596,19 @@ public final class RAVEStageEnvironmentLighting {
 
     /// Evaluates the spatial probe cache at `characterPos` and advances temporal
     /// smoothing by `dt` seconds.
-    public func step(dt: Float, characterPos: SIMD3<Float>, now: Double = CACurrentMediaTime()) {
+    /// `lineOfSight(probe, point)` says whether nothing solid (the room's walls) stands between a
+    /// probe's position and the lit point; nil treats every probe as seeing it. ARKit places every
+    /// probe where the headset was, so a probe from the next room describes that room, not the
+    /// character's: it then counts `blockedWeight` as much.
+    public func step(dt: Float, characterPos: SIMD3<Float>, now: Double = CACurrentMediaTime(),
+                     lineOfSight: ((SIMD3<Float>, SIMD3<Float>) -> Bool)? = nil) {
         guard !cache.isEmpty else { return }
+        refreshVisibility(at: characterPos, now: now, lineOfSight: lineOfSight)
 
-        // Rank cached probes by distance to the character's position.
-        let ranked = cache.map { probe -> (probe: RAVEStageLightSample, dist: Float) in
-            (probe, simd_distance(characterPos, probe.worldPosition))
-        }.sorted { $0.dist < $1.dist }
+        // Rank cached probes by distance to the character's position, those it can't see last.
+        let ranked = cache.map { probe -> (probe: RAVEStageLightSample, dist: Float, seen: Bool) in
+            (probe, simd_distance(characterPos, probe.worldPosition), visibility[probe.timestamp] ?? true)
+        }.sorted { ($0.seen ? 0 : 1, $0.dist) < ($1.seen ? 0 : 1, $1.dist) }
 
         let nearest = ranked[0]
         nearestProbeDistance = nearest.dist
@@ -612,7 +650,7 @@ public final class RAVEStageEnvironmentLighting {
             let age = Float(max(0, now - entry.probe.timestamp))
             let wDist = 1.0 / (entry.dist * entry.dist + 0.25)
             let wAge = expf(-age / 240.0)
-            let w = wDist * wAge
+            let w = wDist * wAge * (entry.seen ? 1 : Self.blockedWeight)
             targetSH.accumulate(entry.probe.sh, weight: w)
             targetKeyDir += entry.probe.dominantDirection * w
             targetKeyColor += entry.probe.dominantColor * w
@@ -661,6 +699,26 @@ public final class RAVEStageEnvironmentLighting {
         if probeBlend < 1.0 {
             probeBlend = min(1.0, probeBlend + clampedDt / 0.45)
         }
+    }
+
+    /// Line-of-sight tests are a few thousand ray-triangle tests each, so they run at most twice a
+    /// second, or when the lit point moves 30 cm or a probe arrives.
+    private func refreshVisibility(at point: SIMD3<Float>, now: Double,
+                                   lineOfSight: ((SIMD3<Float>, SIMD3<Float>) -> Bool)?) {
+        guard let lineOfSight else {
+            visibility.removeAll()
+            visibleProbeCount = cache.count
+            return
+        }
+        let moved = visibilityPoint.map { simd_distance($0, point) > 0.3 } ?? true
+        let unknown = cache.contains { visibility[$0.timestamp] == nil }
+        guard moved || unknown || now - visibilityAt > 0.5 else { return }
+        var next: [Double: Bool] = [:]
+        for probe in cache { next[probe.timestamp] = lineOfSight(probe.worldPosition, point) }
+        visibility = next
+        visibilityPoint = point
+        visibilityAt = now
+        visibleProbeCount = next.values.filter { $0 }.count
     }
 
     public func textures(fallback: MTLTexture) -> (current: MTLTexture, previous: MTLTexture) {

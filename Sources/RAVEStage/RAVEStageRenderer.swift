@@ -198,6 +198,12 @@ public struct RAVEStageStats: Sendable {
     public var envWhiteBalanceGain: SIMD3<Float> = .one
     public var envCachedProbes = 0
     public var envNearestProbeDistance: Float = 0
+    /// Cached probes with no wall between them and the lit point.
+    public var envVisibleProbes = 0
+    /// The cached probes (position, age in seconds, luminance, in sight of the lit point).
+    public var envProbes: [(position: SIMD3<Float>, age: Double, luma: Float, seen: Bool)] = []
+    /// Where the lighting was evaluated this frame.
+    public var envLitPoint: SIMD3<Float> = .zero
     public var envIntensity: Float = 2.0
     public var envBlend: Float = 1.0
     public var lightsPreset = "auto"
@@ -356,6 +362,12 @@ public final class RAVEStageRenderer: @unchecked Sendable {
     // MARK: Queries, from any thread
 
     /// The room's mesh as world-space chunks for raycasts.
+    /// Whether this frame's `head` is the headset's real pose (always true in the simulator, which
+    /// has no world tracking and gets a stand-in at the origin). The first frames on a device come
+    /// before tracking: a host placing something in front of the wearer waits for this. Read it
+    /// from the content callbacks (the render thread).
+    public private(set) var headTracked = false
+
     public func roomChunks() -> [RAVEStageRoomChunk] {
         roomLock.withLock { $0.values.map(\.collision) }
     }
@@ -531,12 +543,17 @@ public final class RAVEStageRenderer: @unchecked Sendable {
         // The simulator gives no anchor: stand at eye height at the origin.
         let head = anchor?.originFromAnchorTransform
             ?? simd_float4x4(columns: (SIMD4(1, 0, 0, 0), SIMD4(0, 1, 0, 0), SIMD4(0, 0, 1, 0), SIMD4(0, 1.6, 0, 1)))
+        headTracked = anchor != nil || !WorldTrackingProvider.isSupported
         let scene = content?.stageScene(self, head: head, deltaTime: dt, slot: slot) ?? RAVEStageScene()
 
         let lightingPosition = scene.lightingPosition
             ?? scene.models.first.map { SIMD3($0.transform.columns.3.x, $0.transform.columns.3.y, $0.transform.columns.3.z) }
             ?? SIMD3(head.columns.3.x, 0, head.columns.3.z)
-        envLighting.step(dt: Float(dt), characterPos: lightingPosition)
+        // ARKit's probes all sit where the headset was; one seen from behind a wall lit another room.
+        envLighting.step(dt: Float(dt), characterPos: lightingPosition) { [roomLock] probe, point in
+            let chunks = roomLock.withLock { $0.values.map(\.collision) }
+            return !RAVEStageRaycast.architectureBlocks(from: probe, to: point, chunks: chunks)
+        }
         let lights = current.lights
         var frameUniforms = lights.frameUniforms(
             cameraPos: SIMD3(head.columns.3.x, head.columns.3.y, head.columns.3.z),
@@ -696,6 +713,9 @@ public final class RAVEStageRenderer: @unchecked Sendable {
             s.envProbeUpdates = envProbeUpdates
             s.envCachedProbes = envLighting.cachedProbeCount
             s.envNearestProbeDistance = envLighting.nearestProbeDistance
+            s.envVisibleProbes = envLighting.visibleProbeCount
+            s.envProbes = envLighting.probeSummaries()
+            s.envLitPoint = lightingPosition
             s.envIntensity = current.envIntensity
             s.envBlend = envLighting.probeBlend
             if let sample = envLighting.activeProbe {
