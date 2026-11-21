@@ -49,7 +49,12 @@ public enum RAVEStageRoomAppearance: String, Sendable {
 /// per eye, reverse-Z depth, and a tracking-area texture for system hover and
 /// look-and-pinch.
 public struct RAVEStageLayerConfiguration: CompositorLayerConfiguration {
-    public init() {}
+    /// The far plane in meters (`defaultDepthRange.x`); nil keeps the system's. The
+    /// compositor shows pixels beyond it black, so a host drawing a whole map under the
+    /// stage needs it far (a Source map spans up to ~830 m; Northstar's own app uses 5000).
+    public var farPlane: Float?
+
+    public init(farPlane: Float? = nil) { self.farPlane = farPlane }
 
     public func makeConfiguration(capabilities: LayerRenderer.Capabilities,
                                   configuration: inout LayerRenderer.Configuration) {
@@ -58,6 +63,7 @@ public struct RAVEStageLayerConfiguration: CompositorLayerConfiguration {
         let layouts = capabilities.supportedLayouts(options: foveation ? [.foveationEnabled] : [])
         configuration.layout = layouts.contains(.dedicated) ? .dedicated : (layouts.first ?? .dedicated)
         configuration.depthFormat = .depth32Float
+        if let farPlane { configuration.defaultDepthRange.x = farPlane }
         let colors = capabilities.supportedColorFormats(options: [])
         if colors.contains(.bgra8Unorm_srgb) { configuration.colorFormat = .bgra8Unorm_srgb }
         let tracking = capabilities.supportedTrackingAreasFormats
