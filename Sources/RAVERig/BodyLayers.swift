@@ -138,6 +138,12 @@ public struct BodyLayers: Sendable {
     public var look: LookLayer?
     /// Nil when the character has no tail.
     public var tail: TailLayer?
+
+    /// Moves what the layers simulate (the tail) with the world the body lives in, adding no
+    /// velocity: a map sliding round the wearer carries the body, it doesn't fling it.
+    public mutating func carry(by transform: simd_float4x4) {
+        tail?.carry(by: transform)
+    }
     /// Nil when nothing was asked for.
     public var jiggle: JiggleBones?
     /// Nil when the rig names no torso to touch.
@@ -529,6 +535,12 @@ public struct TailLayer: Sendable {
     /// How much the simulation owns the tail right now, 0...1.
     public private(set) var weight: Float = 0
     public private(set) var dynamics: ChainDynamics?
+
+    /// Moves the simulated tail with the world it lives in (`ChainDynamics.carry`).
+    public mutating func carry(by transform: simd_float4x4) {
+        dynamics?.carry(by: transform)
+    }
+
     /// Whether a hand was against the tail on the last frame.
     public private(set) var touching = false
     /// How many solid spheres were in play on the last frame.

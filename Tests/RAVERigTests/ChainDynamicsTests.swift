@@ -86,6 +86,24 @@ import simd
         #expect(simd_length(later) < 0.05, "the tip never caught up: \(simd_length(later)) m off in plan")
     }
 
+    @Test func aCarriedChainMovesWithItsWorldWithoutWhipping() {
+        let rest = tail()
+        var carried = ChainDynamics(shape: rest)
+        settle(&carried, toward: rest, seconds: 2)
+        let settled = carried.positions
+        // The world turns a quarter and slides 3 m in one frame, as a map does round a wearer.
+        let carry = simd_float4x4(simd_quatf(angle: .pi / 2, axis: [0, 1, 0])) * {
+            var t = matrix_identity_float4x4; t.columns.3 = [3, 0, 0, 1]; return t
+        }()
+        carried.carry(by: carry)
+        let moved = rest.map { p -> SIMD3<Float> in let q = carry * SIMD4(p, 1); return SIMD3(q.x, q.y, q.z) }
+        carried.step(toward: moved, deltaTime: 1 / 90)
+        for (i, p) in carried.positions.enumerated() {
+            let q = carry * SIMD4(settled[i], 1)
+            #expect(simd_distance(p, SIMD3(q.x, q.y, q.z)) < 0.02, "joint \(i) stays where the world took it")
+        }
+    }
+
     @Test func aTeleportPutsTheChainDownRatherThanWhippingIt() {
         let shape = tail()
         var chain = ChainDynamics(shape: shape)

@@ -139,6 +139,18 @@ public struct ChainDynamics: Sendable, Equatable {
         lengths = Self.lengths(of: shape)
     }
 
+    /// Moves the whole chain rigidly by `transform` (its positions and its last positions),
+    /// adding no velocity: what carries the chain when the world it lives in moves under it
+    /// (a map sliding around a headset wearer), as opposed to the body moving through it.
+    public mutating func carry(by transform: simd_float4x4) {
+        func moved(_ p: SIMD3<Float>) -> SIMD3<Float> {
+            let q = transform * SIMD4(p, 1)
+            return SIMD3(q.x, q.y, q.z)
+        }
+        positions = positions.map(moved)
+        previous = previous.map(moved)
+    }
+
     /// Advances the chain by `deltaTime` toward the animated `shape`.
     ///
     /// - Parameters:
