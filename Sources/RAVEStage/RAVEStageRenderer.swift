@@ -393,6 +393,10 @@ public final class RAVEStageRenderer: @unchecked Sendable {
         }
         thread.name = "RAVEStage render"
         thread.qualityOfService = .userInteractive
+        // A secondary thread gets 512 KB; an engine drawing under the stage (Northstar) runs
+        // deep work here between frames (a preview, a chapter's proof), so give it a main
+        // thread's worth.
+        thread.stackSize = 8 << 20
         thread.start()
     }
 
