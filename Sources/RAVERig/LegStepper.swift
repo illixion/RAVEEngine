@@ -165,6 +165,26 @@ public struct LegStepper: Sendable {
     /// A foot still closing up from the previous stop is left closing: the
     /// first frames of the walk finish putting it down, and the cycle starts
     /// once it has.
+    /// Moves every foot the stepper holds (planted, lifting, swinging, closing) rigidly by
+    /// `transform`: the world the body stands in moved under it (a map sliding round a
+    /// headset wearer), so a planted foot stays planted on the same ground.
+    public mutating func carry(by transform: simd_float4x4) {
+        func point(_ p: SIMD3<Float>) -> SIMD3<Float> {
+            let q = transform * SIMD4(p, 1)
+            return SIMD3(q.x, q.y, q.z)
+        }
+        func direction(_ v: SIMD3<Float>) -> SIMD3<Float> {
+            let q = transform * SIMD4(v, 0)
+            return SIMD3(q.x, q.y, q.z)
+        }
+        plant = plant.map { $0.map(point) }
+        takeoff = takeoff.map { $0.map(point) }
+        swinging = swinging.map { $0.map(point) }
+        closeFrom = point(closeFrom)
+        closeTarget = closeTarget.map(point)
+        lastForward = lastForward.map(direction)
+    }
+
     public mutating func beginWalk() {
         distance = 0
         closedThisStop = 0
