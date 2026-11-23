@@ -2,7 +2,7 @@ import Foundation
 import simd
 
 /// The procedural layers a character's body gets on top of whatever poses
-/// it: the head turning to look, the tail carried and swung as a weighted
+/// it: the head turning to look, an arm pointing (`PointLayer`), the tail carried and swung as a weighted
 /// chain, the soft parts (`JiggleBones`: ears, hair, pouches), and where the
 /// wearer's hands touch the body (`TouchLayer`).
 ///
@@ -13,7 +13,7 @@ import simd
 /// live here rather than in the code that draws one kind of body, a
 /// character looks, wags and jiggles the same wherever it appears.
 ///
-/// Order: look, then touch, then tail, then soft parts, so hair on a turned
+/// Order: look, then the pointing arm, then touch, then tail, then soft parts, so hair on a turned
 /// head and an ear on a moved body answer the pose they end up on.
 ///
 /// World space is Y-up, in metres. Pure arithmetic: no framework, so the
@@ -85,6 +85,8 @@ public struct BodyLayers: Sendable {
         /// The point to look at, world space. Nil lets the head go back to
         /// the pose it was given.
         public var lookAt: SIMD3<Float>?
+        /// The point to point an arm at, world space. Nil lowers it.
+        public var pointAt: SIMD3<Float>?
         /// Height nothing may sink below, when there is a floor.
         public var floor: Float?
         /// The wearer's hands: what pushes, holds and is curled round.
@@ -93,12 +95,13 @@ public struct BodyLayers: Sendable {
         public var obstacles: [ChainDynamics.Sphere]
 
         public init(modelToWorld: float4x4, deltaTime: Float, sizeScale: Float = 1,
-                    lookAt: SIMD3<Float>? = nil, floor: Float? = nil,
+                    lookAt: SIMD3<Float>? = nil, pointAt: SIMD3<Float>? = nil, floor: Float? = nil,
                     hands: [Hand] = [], obstacles: [ChainDynamics.Sphere] = []) {
             self.modelToWorld = modelToWorld
             self.deltaTime = deltaTime
             self.sizeScale = sizeScale
             self.lookAt = lookAt
+            self.pointAt = pointAt
             self.floor = floor
             self.hands = hands
             self.obstacles = obstacles
@@ -138,6 +141,8 @@ public struct BodyLayers: Sendable {
     public var look: LookLayer?
     /// Nil when the character has no tail.
     public var tail: TailLayer?
+    /// Nil when the rig names no arms.
+    public var point: PointLayer?
 
     /// Moves what the layers simulate (the tail) with the world the body lives in, adding no
     /// velocity: a map sliding round the wearer carries the body, it doesn't fling it.
@@ -200,6 +205,7 @@ public struct BodyLayers: Sendable {
         if chain.count == rig.tail.count {
             tail = TailLayer(chain: chain, solver: solver)
         }
+        point = PointLayer(arms: rig.arms.map { $0.compactMap(find) }, up: rig.up)
         hips = rig.hips.flatMap(find)
         legs = rig.legs.map { $0.compactMap(find) }.filter { $0.count >= 2 }
         let spine = rig.spine.compactMap(find)
@@ -230,6 +236,8 @@ public struct BodyLayers: Sendable {
         shiftedThisFrame = false
         look?.apply(to: &pose, solver: solver, modelToWorld: frame.modelToWorld,
                     target: frame.lookAt, deltaTime: frame.deltaTime)
+        point?.apply(to: &pose, solver: solver, modelToWorld: frame.modelToWorld,
+                     target: frame.pointAt, deltaTime: frame.deltaTime)
         if touch != nil {
             touch?.update(model: solver.modelMatrices(of: pose), modelToWorld: frame.modelToWorld, hips: hips,
                           frame: frame, skip: Set(tail?.heldJoints.keys ?? [:].keys))
@@ -289,6 +297,7 @@ public struct BodyLayers: Sendable {
         tail?.reset()
         jiggle?.reset()
         touch?.reset()
+        point?.reset()
         bodyShift = .zero
     }
 
