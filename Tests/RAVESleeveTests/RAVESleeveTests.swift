@@ -450,6 +450,52 @@ private func over(_ snapshot: RAVESleeveSnapshot, _ id: String, x: Float = 0, he
         #expect(gone.tiles.first { $0.tile.id == "c" }?.isPressed == false)
     }
 
+    @Test func aSliderCanTakeOverFromAnIndirectDrag() throws {
+        var sleeve = RAVESleeve(layout: deck())
+        let shown = run(&sleeve, arm: makeArm(), from: 0, seconds: 0.4)
+        sleeve.pressBegan("vol", now: 0.41)
+        sleeve.touch(fingertip: over(shown, "vol", height: 0.02), now: 0.42)
+        sleeve.touch(fingertip: over(shown, "vol", height: 0), now: 0.43)
+        sleeve.setValue("vol", fraction: 1)
+        sleeve.pressEnded("vol", now: 0.44, source: .indirect)
+        #expect(sleeve.isPressed("vol", by: .touch))
+        let events = sleeve.takeEvents()
+        #expect(events.count == 1)
+        let event = try #require(events.first)
+        #expect(event.source == .touch)
+        guard case .value(let fraction) = event.kind else {
+            Issue.record("Expected a slider value")
+            return
+        }
+        #expect(abs(fraction - 0.5) < 0.01)
+    }
+
+    @Test func aReopenedSleeveCanFireTheSameButtonOnTheFirstPress() throws {
+        var sleeve = RAVESleeve(layout: deck())
+        run(&sleeve, arm: makeArm(), from: 0, seconds: 0.4)
+        sleeve.pressBegan("a", now: 0.41)
+        sleeve.resetTracking()
+        #expect(sleeve.takeEvents().isEmpty)
+        let reopened = run(&sleeve, arm: makeArm(), from: 1, seconds: 0.4)
+        let button = try #require(reopened.tiles.first { $0.tile.id == "a" })
+        #expect(!button.isPressed)
+        #expect(button.flash == 0)
+        poke(&sleeve, "a", from: 1.4)
+        #expect(sleeve.takeEvents().map(\.kind) == [.fired])
+    }
+
+    @Test func aFingerMovingBehindTheSleeveReleasesItsSlider() {
+        var sleeve = RAVESleeve(layout: deck())
+        let shown = run(&sleeve, arm: makeArm(), from: 0, seconds: 0.4)
+        sleeve.touch(fingertip: over(shown, "vol", height: 0.02), now: 0.42)
+        sleeve.touch(fingertip: over(shown, "vol", height: 0), now: 0.43)
+        #expect(sleeve.isPressed("vol", by: .touch))
+        _ = sleeve.takeEvents()
+        sleeve.touch(fingertip: over(shown, "vol", height: -0.05), now: 0.44)
+        #expect(!sleeve.isPressed("vol", by: .touch))
+        #expect(sleeve.takeEvents().isEmpty)
+    }
+
     @Test func aSliderTakesItsValueFromWhereItIsTouched() {
         var sleeve = RAVESleeve(layout: deck())
         let shown = run(&sleeve, arm: makeArm(), from: 0, seconds: 0.4)

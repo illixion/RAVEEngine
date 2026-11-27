@@ -173,9 +173,9 @@ public struct RAVESleeve: Sendable {
     private var placed: [RAVESleevePlacedTile] = []
     private var lastHead = SIMD3<Float>(0, 0, 0)
     private var lastUpdate: TimeInterval?
+    private var inputAllowed = true
 
-    private struct Press { var source: RAVESleeveInputSource; var began: TimeInterval }
-    private var presses: [String: Press] = [:]
+    private var presses: [String: RAVESleeveInputSource] = [:]
     private var holds: [String: RAVEGestureGate] = [:]
     private var holdProgress: [String: Float] = [:]
     private var releasedAt: [String: TimeInterval] = [:]
@@ -216,6 +216,30 @@ public struct RAVESleeve: Sendable {
     public mutating func takeEvents() -> [RAVESleeveEvent] {
         defer { events.removeAll(keepingCapacity: true) }
         return events
+    }
+
+    /// Clears transient input and tracking when the host stops wearing the sleeve.
+    /// Keeps the layout, current pages, tile states and open docks.
+    public mutating func resetTracking() {
+        cancelInput()
+        events.removeAll(keepingCapacity: true)
+        follower.reset()
+        rebuildGates()
+        opacity = [.outer: 0, .inner: 0]
+        placed.removeAll(keepingCapacity: true)
+        lastUpdate = nil
+    }
+
+    private mutating func cancelInput() {
+        presses.removeAll(keepingCapacity: true)
+        holds.removeAll(keepingCapacity: true)
+        holdProgress.removeAll(keepingCapacity: true)
+        releasedAt.removeAll(keepingCapacity: true)
+        firedAt.removeAll(keepingCapacity: true)
+        hovering = nil
+        hoverAmount = 0
+        touchSeen = -.infinity
+        closeRadial()
     }
 
     public mutating func setDock(_ id: String, open: Bool, source: RAVESleeveInputSource = .remote) {
@@ -304,6 +328,8 @@ public struct RAVESleeve: Sendable {
         let dt = lastUpdate.map { max(0, min(0.1, now - $0)) } ?? 0
         lastUpdate = now
         lastHead = head
+        if inputAllowed && !showAllowed { cancelInput() }
+        inputAllowed = showAllowed
         let frame = follower.update(arm: arm, now: now)
 
         for face in RAVESleeveFace.allCases {
@@ -324,6 +350,11 @@ public struct RAVESleeve: Sendable {
             opacity[face] = o
         }
 
+        for id in presses.keys where !canKeepPress(id) {
+            presses[id] = nil
+            holds[id] = nil
+            holdProgress[id] = nil
+        }
         advanceHolds(now: now)
 
         placed.removeAll(keepingCapacity: true)
@@ -387,18 +418,33 @@ public struct RAVESleeve: Sendable {
         return nil
     }
 
-    private func isPressable(_ tile: RAVESleeveTile, now: TimeInterval) -> Bool {
-        guard tile.control.isInteractive, radial == nil else { return false }
+    private func canKeepPress(_ id: String) -> Bool {
+        guard let (face, tile) = tile(id), isInteractive(tile),
+              currentPage(face)?.rows.contains(where: { $0.contains(tile) }) == true else { return false }
+        // Cancel on the way out. Programmatic presses can start during fade-in.
+        return (opacity[face] ?? 0) > 0.5 || !placed.contains { $0.tile.id == id && $0.opacity > 0.5 }
+    }
+
+    private func isInteractive(_ tile: RAVESleeveTile) -> Bool {
         let state = states[tile.id] ?? RAVESleeveTileState()
-        guard !state.disabled, !state.hidden else { return false }
+        return inputAllowed && tile.control.isInteractive && !state.disabled && !state.hidden
+    }
+
+    private func isPressable(_ tile: RAVESleeveTile, now: TimeInterval) -> Bool {
+        guard isInteractive(tile), radial == nil else { return false }
         if let released = releasedAt[tile.id], now - released < tuning.lockout { return false }
         return true
     }
 
     /// A press landed on a tile: a pinch on its target, a fingertip, a click.
     public mutating func pressBegan(_ id: String, now: TimeInterval, source: RAVESleeveInputSource = .indirect) {
-        guard presses[id] == nil, let (face, tile) = tile(id), isPressable(tile, now: now) else { return }
-        presses[id] = Press(source: source, began: now)
+        guard let (face, tile) = tile(id), isPressable(tile, now: now) else { return }
+        if let owner = presses[id] {
+            // A tracked fingertip crossing the face can take over a slider
+            // that SwiftUI already picked up. One-shot controls fire once.
+            guard source == .touch, owner == .indirect, case .slider = tile.control else { return }
+        }
+        presses[id] = source
         func emit(_ kind: RAVESleeveEvent.Kind, _ action: RAVESleeveAction? = nil) {
             events.append(RAVESleeveEvent(tile: id, action: action, kind: kind, source: source))
             firedAt[id] = now
@@ -432,21 +478,28 @@ public struct RAVESleeve: Sendable {
         }
     }
 
-    public mutating func pressEnded(_ id: String, now: TimeInterval) {
-        guard presses.removeValue(forKey: id) != nil else { return }
+    /// Ends a press owned by this source. An omitted source ends any press.
+    public mutating func pressEnded(_ id: String, now: TimeInterval, source: RAVESleeveInputSource? = nil) {
+        guard let owner = presses[id], source == nil || source == owner else { return }
+        presses[id] = nil
         releasedAt[id] = now
+    }
+
+    public func isPressed(_ id: String, by source: RAVESleeveInputSource) -> Bool {
+        presses[id] == source
     }
 
     /// A press and its release at once: a pinch, a click.
     public mutating func tap(_ id: String, now: TimeInterval, source: RAVESleeveInputSource = .indirect) {
+        guard presses[id] == nil else { return }
         pressBegan(id, now: now, source: source)
-        pressEnded(id, now: now)
+        pressEnded(id, now: now, source: source)
     }
 
     /// Move a slider to `fraction` (0…1).
     public mutating func setValue(_ id: String, fraction: Float, source: RAVESleeveInputSource = .indirect) {
         guard let (_, tile) = tile(id), case let .slider(action) = tile.control,
-              !(states[id]?.disabled ?? false) else { return }
+              isInteractive(tile), presses[id].map({ $0 == source }) ?? true else { return }
         events.append(RAVESleeveEvent(tile: id, action: action, kind: .value(max(0, min(1, fraction))),
                                       source: source))
     }
@@ -459,7 +512,7 @@ public struct RAVESleeve: Sendable {
             holdProgress[id] = out.progress
             if out.began, let (_, tile) = tile(id), case let .hold(action, _) = tile.control {
                 events.append(RAVESleeveEvent(tile: id, action: action, kind: .fired,
-                                              source: presses[id]?.source ?? .indirect))
+                                              source: presses[id] ?? .indirect))
                 firedAt[id] = now
             }
             if out.phase == .idle, presses[id] == nil {
@@ -498,10 +551,9 @@ public struct RAVESleeve: Sendable {
 
     /// The other hand's index fingertip, after `update`. Nil when untracked.
     public mutating func touch(fingertip: SIMD3<Float>?, now: TimeInterval) {
-        guard let tip = fingertip else {
-            if now - touchSeen > tuning.touchDropout { liftTouch(now: now) }
-            return
-        }
+        guard inputAllowed else { return }
+        if now - touchSeen > tuning.touchDropout { liftTouch(now: now) }
+        guard let tip = fingertip else { return }
         touchSeen = now
 
         if radial != nil {
@@ -511,19 +563,21 @@ public struct RAVESleeve: Sendable {
 
         // A tile already pressed by touch stays pressed until the fingertip
         // rises or slides off it.
-        if let (id, _) = presses.first(where: { $0.value.source == .touch }) {
+        if let (id, _) = presses.first(where: { $0.value == .touch }) {
             guard let item = placed.first(where: { $0.tile.id == id }) else {
-                pressEnded(id, now: now)
+                pressEnded(id, now: now, source: .touch)
                 return
             }
             let p = item.transform.inverse * SIMD4(tip, 1)
             let half = item.size / 2 + tuning.slop
-            if p.z > tuning.releaseHeight || abs(p.x) > half.x || abs(p.y) > half.y {
-                pressEnded(id, now: now)
-            } else if case .slider = item.tile.control {
-                setValue(id, fraction: p.x / item.size.x + 0.5, source: .touch)
+            if p.z > tuning.releaseHeight || p.z <= -tuning.maxDepth || abs(p.x) > half.x || abs(p.y) > half.y {
+                pressEnded(id, now: now, source: .touch)
+            } else {
+                if case .slider = item.tile.control {
+                    setValue(id, fraction: p.x / item.size.x + 0.5, source: .touch)
+                }
+                return
             }
-            return
         }
 
         // The tile under the fingertip, nearest centre first.
@@ -549,7 +603,7 @@ public struct RAVESleeve: Sendable {
             hovering = nil
             hoverAmount = 0
             pressBegan(id, now: now, source: .touch)
-            if case .slider = best.item.tile.control {
+            if case .slider = best.item.tile.control, isPressed(id, by: .touch) {
                 setValue(id, fraction: best.local.x / best.item.size.x + 0.5, source: .touch)
             }
         }
@@ -587,7 +641,7 @@ public struct RAVESleeve: Sendable {
     private mutating func liftTouch(now: TimeInterval) {
         hovering = nil
         hoverAmount = 0
-        for (id, press) in presses where press.source == .touch { pressEnded(id, now: now) }
+        for (id, press) in presses where press == .touch { pressEnded(id, now: now, source: .touch) }
         if radialTouching {
             radialTouching = false
             radialRelease(now: now, source: .touch)

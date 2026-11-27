@@ -523,7 +523,7 @@ public final class RAVEHoloSleeveHost: @unchecked Sendable {
         lock.withLock {
             guard let press = _drawer.targets.press(id, layout: _sleeve.layout) else { return false }
             switch press {
-            case let .tile(tile): _sleeve.pressEnded(tile, now: now)
+            case let .tile(tile): _sleeve.pressEnded(tile, now: now, source: .indirect)
             case .radial: _sleeve.radialRelease(now: now)
             }
             return true
@@ -558,14 +558,15 @@ public final class RAVEHoloSleeveHost: @unchecked Sendable {
     /// Caller holds the lock.
     private func releaseHeld(now: TimeInterval) {
         for (tile, until) in heldUntil where until <= now {
-            _sleeve.pressEnded(tile, now: now)
+            _sleeve.pressEnded(tile, now: now, source: .remote)
             heldUntil[tile] = nil
         }
     }
 
     /// Caller holds the lock.
     private func slide(_ tile: String, local: SIMD2<Float>) {
-        guard let placed = _snapshot?.tiles.first(where: { $0.tile.id == tile }),
+        guard _sleeve.isPressed(tile, by: .indirect),
+              let placed = _snapshot?.tiles.first(where: { $0.tile.id == tile }),
               case .slider = placed.tile.control else { return }
         _sleeve.setValue(tile, fraction: local.x / max(placed.size.x, 1e-4) + 0.5)
     }

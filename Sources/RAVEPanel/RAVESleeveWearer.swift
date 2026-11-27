@@ -126,9 +126,14 @@ public final class RAVESleeveWearer {
         return events
     }
 
+    private var remoteReleases: [String: Task<Void, Never>] = [:]
+
     /// The space closed or the sleeve was switched off: nothing carries
     /// over to the next time it is worn.
     public func release() {
+        for task in remoteReleases.values { task.cancel() }
+        remoteReleases.removeAll()
+        host.resetTracking()
         steadier.reset()
         gate.reset()
         isVisible = false
@@ -141,10 +146,14 @@ public final class RAVESleeveWearer {
     /// Presses a tile as a pinch would, held for `seconds`: for a debug
     /// server or a script.
     public func press(_ tile: String, seconds: Double = 0.05) {
+        guard remoteReleases[tile] == nil else { return }
         host.sleeve.pressBegan(tile, now: CACurrentMediaTime(), source: .remote)
-        Task { @MainActor [weak self] in
+        guard host.sleeve.isPressed(tile, by: .remote) else { return }
+        remoteReleases[tile] = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(seconds))
-            self?.host.sleeve.pressEnded(tile, now: CACurrentMediaTime())
+            guard !Task.isCancelled, let self else { return }
+            host.sleeve.pressEnded(tile, now: CACurrentMediaTime(), source: .remote)
+            remoteReleases[tile] = nil
         }
     }
 

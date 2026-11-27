@@ -241,6 +241,11 @@ public final class RAVESleevePanels {
         }
     }
 
+    fileprivate func hide() {
+        for item in items.values { item.holder.isEnabled = false }
+        radialHolder?.isEnabled = false
+    }
+
     /// Whether two transforms differ by less than a renderer could show:
     /// a twentieth of a millimetre, a hundredth of a degree or so.
     private static func close(_ a: simd_float4x4, _ b: simd_float4x4) -> Bool {
@@ -307,11 +312,25 @@ public final class RAVESleeveHost {
                 radial: ((RAVESleeveRadialModel) -> AnyView)? = nil) {
         sleeve = RAVESleeve(layout: layout, metrics: metrics, tuning: tuning)
         panels = RAVESleevePanels(tile: tile, radial: radial)
-        panels.onPressBegan = { [weak self] in self?.sleeve.pressBegan($0, now: CACurrentMediaTime()) }
-        panels.onPressEnded = { [weak self] in self?.sleeve.pressEnded($0, now: CACurrentMediaTime()) }
-        panels.onSlide = { [weak self] in self?.sleeve.setValue($0, fraction: $1) }
+        panels.onPressBegan = { [weak self] id in
+            guard let self, snapshot?.tiles.contains(where: { $0.tile.id == id && $0.opacity > 0.5 }) == true else { return }
+            sleeve.pressBegan(id, now: CACurrentMediaTime())
+        }
+        panels.onPressEnded = { [weak self] in
+            self?.sleeve.pressEnded($0, now: CACurrentMediaTime(), source: .indirect)
+        }
+        panels.onSlide = { [weak self] id, fraction in
+            guard let self, sleeve.isPressed(id, by: .indirect) else { return }
+            sleeve.setValue(id, fraction: fraction)
+        }
         panels.onRadialPress = { [weak self] in self?.sleeve.radialPress(path: $0, now: CACurrentMediaTime()) }
         panels.onRadialRelease = { [weak self] in self?.sleeve.radialRelease(now: CACurrentMediaTime()) }
+    }
+
+    func resetTracking() {
+        sleeve.resetTracking()
+        snapshot = nil
+        panels.hide()
     }
 
     /// One frame, in world space. `arm` is the arm the sleeve is on,
@@ -354,6 +373,8 @@ public extension RAVEPanel {
 /// builder and uses this for the controls it does not restyle.
 public struct RAVESleeveTileView: View {
     let model: RAVESleeveTileModel
+    @GestureState private var isDragging = false
+    @State private var beganDrag = false
 
     public init(model: RAVESleeveTileModel) { self.model = model }
 
@@ -395,16 +416,30 @@ public struct RAVESleeveTileView: View {
         .contentShape(.hoverEffect, shape)
         .hoverEffect(isEnabled: d.tile.control.isInteractive && !d.state.disabled)
         .gesture(press(d, width: width), isEnabled: d.tile.control.isInteractive && !d.state.disabled)
+        .onChange(of: isDragging) { _, active in
+            if !active { endDrag() }
+        }
+        .onDisappear { endDrag() }
         .accessibilityLabel(d.state.text ?? d.tile.label ?? d.tile.id)
     }
 
     private func press(_ d: RAVESleeveTileDisplay, width: CGFloat) -> some Gesture {
         DragGesture(minimumDistance: 0)
+            .updating($isDragging) { _, active, _ in active = true }
             .onChanged { value in
-                if !d.isPressed { model.pressBegan() }
+                if !beganDrag {
+                    beganDrag = true
+                    model.pressBegan()
+                }
                 if case .slider = d.tile.control { model.slide(to: Float(value.location.x / max(width, 1))) }
             }
-            .onEnded { _ in model.pressEnded() }
+            .onEnded { _ in endDrag() }
+    }
+
+    private func endDrag() {
+        guard beganDrag else { return }
+        beganDrag = false
+        model.pressEnded()
     }
 
     @ViewBuilder
