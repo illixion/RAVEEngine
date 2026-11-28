@@ -420,4 +420,22 @@ struct RAVEArmSwingerTests {
         swinger.reset()
         #expect(!swinger.isEngaged)
     }
+
+    @Test("Brisk jogging latches sprint and holds full deflection across stroke troughs")
+    func briskJogLatchesSprint() {
+        var swinger = RAVEArmSwinger()
+        // Gentle jog stays in walk/run band without latching sprint.
+        let slow = run(&swinger, seconds: 2, sample: jog(amplitude: 0.11, hertz: 1.3))
+        let slowSettled = slow.suffix(60)
+        #expect(slowSettled.allSatisfy { $0.engaged && !$0.isSprinting && $0.speed01 < 0.95 })
+
+        // Brisk jog crosses sprintSpeed and holds 1.0 continuously across full cycles.
+        let fast = run(&swinger, from: 2, seconds: 2, sample: jog(amplitude: 0.22, hertz: 2.0))
+        let fastSettled = fast.suffix(90)
+        #expect(fastSettled.allSatisfy { $0.engaged && $0.isSprinting && $0.speed01 >= 0.999 })
+
+        // Dropping back to a gentle jog releases sprint after sprintHold.
+        let cooldown = run(&swinger, from: 4, seconds: 1.5, sample: jog(amplitude: 0.10, hertz: 1.2))
+        #expect(cooldown.last.map { $0.engaged && !$0.isSprinting && $0.speed01 < 0.95 } == true)
+    }
 }

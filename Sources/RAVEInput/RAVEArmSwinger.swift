@@ -122,6 +122,13 @@ public struct RAVEArmSwingTuning: Sendable, Equatable {
     public var walkSpeed: Float
     /// Stroke speed that reads as full deflection.
     public var runSpeed: Float
+    /// Stroke-envelope speed that engages sprint (locks full deflection and sets
+    /// `isSprinting`). Below `runSpeed` so brisk jogging crosses it cleanly.
+    public var sprintSpeed: Float
+    /// Envelope floor that keeps an active sprint alive across stroke troughs.
+    public var sprintReleaseSpeed: Float
+    /// How long sprint stays latched after the envelope drops below `sprintReleaseSpeed`.
+    public var sprintHold: TimeInterval
     /// How fast the stroke-speed envelope falls between peaks.
     public var envelopeDecay: TimeInterval
     /// Smoothing time constant while speeding up.
@@ -156,6 +163,9 @@ public struct RAVEArmSwingTuning: Sendable, Equatable {
         grace: TimeInterval = 0.25,
         walkSpeed: Float = 0.4,
         runSpeed: Float = 2.0,
+        sprintSpeed: Float = 1.85,
+        sprintReleaseSpeed: Float = 1.60,
+        sprintHold: TimeInterval = 0.35,
         envelopeDecay: TimeInterval = 0.35,
         attack: TimeInterval = 0.08,
         release: TimeInterval = 0.3,
@@ -182,6 +192,9 @@ public struct RAVEArmSwingTuning: Sendable, Equatable {
         self.grace = grace
         self.walkSpeed = walkSpeed
         self.runSpeed = runSpeed
+        self.sprintSpeed = sprintSpeed
+        self.sprintReleaseSpeed = sprintReleaseSpeed
+        self.sprintHold = sprintHold
         self.envelopeDecay = envelopeDecay
         self.attack = attack
         self.release = release
@@ -197,6 +210,8 @@ public struct RAVEArmSwingTuning: Sendable, Equatable {
         var t = self
         t.walkSpeed /= s
         t.runSpeed /= s
+        t.sprintSpeed /= s
+        t.sprintReleaseSpeed /= s
         t.patternSpeed /= s
         return t
     }
@@ -244,6 +259,9 @@ public struct RAVEArmSwingOutput: Sendable, Equatable {
     /// Set on the frame the swinging hands flicked upward together (the one
     /// hand, when only one is swinging and the tuning allows `oneArmJump`).
     public var jumpBegan: Bool
+    /// True while brisk arm-swinging has latched sprint (with hysteresis so
+    /// inter-stroke zero crossings never drop full-stick or L3 sprint).
+    public var isSprinting: Bool
     public var support: RAVEArmSwingSupport
 
     public init(
@@ -254,6 +272,7 @@ public struct RAVEArmSwingOutput: Sendable, Equatable {
         speed01: Float = 0,
         handSpeed: Float = 0,
         jumpBegan: Bool = false,
+        isSprinting: Bool = false,
         support: RAVEArmSwingSupport = .none
     ) {
         self.engaged = engaged
@@ -263,6 +282,7 @@ public struct RAVEArmSwingOutput: Sendable, Equatable {
         self.speed01 = speed01
         self.handSpeed = handSpeed
         self.jumpBegan = jumpBegan
+        self.isSprinting = isSprinting
         self.support = support
     }
 }
@@ -356,6 +376,8 @@ public struct RAVEArmSwinger: Sendable {
     private var left = Track()
     private var right = Track()
     private var engaged = false
+    private var sprinting = false
+    private var lastSprintPeak: TimeInterval = -.infinity
     private var smoothed: Float = 0
     private var envelope: Float = 0
     private var lastUpdate: TimeInterval?
@@ -385,6 +407,8 @@ public struct RAVEArmSwinger: Sendable {
         left.leave()
         right.leave()
         engaged = false
+        sprinting = false
+        lastSprintPeak = -.infinity
         smoothed = 0
         envelope = 0
         lastUpdate = nil
@@ -553,13 +577,36 @@ public struct RAVEArmSwinger: Sendable {
         // holds each stroke's peak and decays between strokes, which reads
         // a steady jog as steady.
         if dt > 0 { envelope *= expf(-dt / Float(max(t.envelopeDecay, 1e-3))) }
-        envelope = max(envelope, handSpeed)
+        // Cap the envelope so a single-frame tracking jump or arm reposition
+        // cannot poison speed/sprint for a full second.
+        envelope = min(max(envelope, handSpeed), t.runSpeed * 1.5)
+
+        // Sprint hysteresis: brisk pumping latches sprint and holds full
+        // deflection cleanly across stroke troughs so stick-threshold auto-sprint
+        // games (e.g. 0.2 s at >= 0.90) never drop out mid-stride.
+        if engaged && support != .grace {
+            if handSpeed >= t.sprintSpeed {
+                sprinting = true
+                lastSprintPeak = now
+            } else if sprinting {
+                if handSpeed >= t.sprintReleaseSpeed {
+                    lastSprintPeak = now
+                } else if now - lastSprintPeak > t.sprintHold {
+                    sprinting = false
+                }
+            }
+        } else {
+            sprinting = false
+            lastSprintPeak = -.infinity
+        }
+
         let span = max(t.runSpeed - t.walkSpeed, 1e-3)
-        let target = engaged ? min(max((envelope - t.walkSpeed) / span, 0), 1) : 0
+        let target: Float = engaged ? (sprinting ? 1 : min(max((envelope - t.walkSpeed) / span, 0), 1)) : 0
         let tau = Float(target > smoothed ? t.attack : t.release)
         if dt > 0 {
             smoothed += (target - smoothed) * (1 - expf(-dt / max(tau, 1e-3)))
         }
+        if sprinting && smoothed >= 0.95 { smoothed = 1 }
         // Once free, let the tail settle through the release, then stop
         // outright rather than creeping.
         if !engaged && smoothed < 0.05 { smoothed = 0 }
@@ -611,6 +658,7 @@ public struct RAVEArmSwinger: Sendable {
             speed01: smoothed,
             handSpeed: envelope,
             jumpBegan: jumpBegan,
+            isSprinting: sprinting,
             support: support
         )
     }

@@ -248,6 +248,17 @@ public struct RAVESleeve: Sendable {
         events.append(RAVESleeveEvent(tile: nil, action: nil, kind: .dock(id, open: open), source: source))
     }
 
+    /// Opens a radial menu declared in `layout.radials` programmatically (e.g. from a
+    /// remote mod command or a gesture). No-op if `id` is not in the layout.
+    public mutating func openRadial(_ id: String, face: RAVESleeveFace = .inner) {
+        guard let menu = layout.radial(id) else { return }
+        radial = RAVESleeveRadial(menu: menu)
+        radialID = id
+        radialFace = face
+        radialTouching = false
+        events.append(RAVESleeveEvent(tile: nil, action: nil, kind: .radialOpened(id), source: .remote))
+    }
+
     public mutating func closeRadial() {
         guard radial != nil else { return }
         radial = nil
