@@ -111,6 +111,14 @@ public struct RAVEHandOwnership<Gesture: Hashable & Sendable>: Sendable, Equatab
         if hand == .left { leftReleased = released } else { rightReleased = released }
     }
 
+    /// Drop the release holdoff `gesture` left on `hand`, for a hand-over its owner
+    /// means: a grab that let go because a swing took the hand should not hold the
+    /// swing off. No-op when the holdoff on `hand` is another gesture's.
+    public mutating func waiveHoldoff(_ hand: RAVEHandChirality, from gesture: Gesture) {
+        if hand == .left, leftReleased?.gesture == gesture { leftReleased = nil }
+        if hand == .right, rightReleased?.gesture == gesture { rightReleased = nil }
+    }
+
     /// Release every hand `gesture` owns.
     public mutating func releaseAll(for gesture: Gesture, now: TimeInterval) {
         release(.left, for: gesture, now: now)

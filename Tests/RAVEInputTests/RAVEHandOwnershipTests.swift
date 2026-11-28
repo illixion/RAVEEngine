@@ -29,6 +29,18 @@ struct RAVEHandOwnershipTests {
         #expect(hands.claim(.left, for: .fire, priority: 1, now: 0.1).isGranted)
     }
 
+    @Test("A waived holdoff hands the hand straight over; another gesture's holdoff stands")
+    func waiveHoldoff() {
+        var hands = RAVEHandOwnership<Gesture>(releaseHoldoff: 0.2)
+        hands.claim(.left, for: .menu, priority: 2, now: 0)
+        hands.release(.left, for: .menu, now: 0.1)
+        #expect(!hands.claim(.left, for: .swing, priority: 1, now: 0.15).isGranted)
+        hands.waiveHoldoff(.left, from: .fire)   // not the gesture that let go: no-op
+        #expect(!hands.claim(.left, for: .swing, priority: 1, now: 0.15).isGranted)
+        hands.waiveHoldoff(.left, from: .menu)
+        #expect(hands.claim(.left, for: .swing, priority: 1, now: 0.15) == .granted)
+    }
+
     @Test("Higher priority pre-empts, and the loser cannot release the winner's claim")
     func preempt() {
         var hands = RAVEHandOwnership<Gesture>()

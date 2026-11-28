@@ -287,6 +287,38 @@ public struct RAVEArmSwingOutput: Sendable, Equatable {
     }
 }
 
+/// Why a swing is or is not engaging, for a debug readout: what each hand
+/// reads and which engage condition is missing. Written every update.
+public struct RAVEArmSwingDiagnostics: Sendable, Equatable {
+    /// The engage condition still missing while not engaged, else nil:
+    /// `"no hands"`, `"fists"`, `"pattern"`, `"rhythm"` or `"phase"`.
+    public var waitingFor: String?
+    public var leftTracked = false
+    public var rightTracked = false
+    /// Index curled and enough fingers curled (`fistCurlThreshold`).
+    public var leftFist = false
+    public var rightFist = false
+    /// Fingers curled, of four.
+    public var leftCurled = 0
+    public var rightCurled = 0
+    /// Index tip to metacarpal, m (a fist reads under `fistCurlThreshold`).
+    public var leftIndexExtension: Float = 0
+    public var rightIndexExtension: Float = 0
+    /// A recent reversal with real speed behind it.
+    public var leftPattern = false
+    public var rightPattern = false
+    /// Stroke reversals within `engageWindow`.
+    public var leftReversals = 0
+    public var rightReversals = 0
+    /// Wrist speed relative to the head, m/s.
+    public var leftSpeed: Float = 0
+    public var rightSpeed: Float = 0
+    /// −1 opposite (jogging) … +1 together.
+    public var phaseAgreement: Float = 0
+
+    public init() {}
+}
+
 /// Arm-swing locomotion over both hands. Stored by value in whatever owns the
 /// hand loop; feed it both hands every frame.
 public struct RAVEArmSwinger: Sendable {
@@ -391,6 +423,9 @@ public struct RAVEArmSwinger: Sendable {
     /// For diagnostics.
     public var phaseAgreement: Float { phase }
 
+    /// What the last update read, and what it is waiting for.
+    public private(set) var diagnostics = RAVEArmSwingDiagnostics()
+
     public init(tuning: RAVEArmSwingTuning = RAVEArmSwingTuning(),
                 direction: RAVEArmSwingDirection = .head) {
         self.tuning = tuning
@@ -414,6 +449,7 @@ public struct RAVEArmSwinger: Sendable {
         lastUpdate = nil
         heading = SIMD2(0, 1)
         phase = 0
+        diagnostics = RAVEArmSwingDiagnostics()
     }
 
     /// Advance one frame.
@@ -436,7 +472,7 @@ public struct RAVEArmSwinger: Sendable {
         let dt = lastUpdate.map { Float(max(0, min(now - $0, 0.25))) } ?? 0
         lastUpdate = now
 
-        struct Reading { var fist: Bool; var pattern: Bool; var pointing: Bool }
+        struct Reading { var fist: Bool; var pattern: Bool; var pointing: Bool; var curled: Int; var indexExtension: Float }
 
         func observe(_ sample: RAVEHandSample?, _ track: inout Track) -> Reading? {
             guard let sample,
@@ -472,7 +508,8 @@ public struct RAVEArmSwinger: Sendable {
                 && sample.little.extension_ < t.fistCurlThreshold
             let pattern = now - track.lastReversal <= t.patternWindow
                 && now - track.lastFast <= t.fastWindow
-            return Reading(fist: fist, pattern: pattern, pointing: pointing)
+            return Reading(fist: fist, pattern: pattern, pointing: pointing, curled: curled,
+                           indexExtension: sample.index.extension_)
         }
 
         let l = observe(leftSample, &left)
@@ -491,6 +528,7 @@ public struct RAVEArmSwinger: Sendable {
             }
         }
 
+        var waiting: String?
         // Engage: every tracked hand a swinging-ready fist, and at least one
         // tracked. An untracked hand does not veto (jogging arms swing in and
         // out of the cameras). Both hands join, the unseen one on credit: the
@@ -503,6 +541,8 @@ public struct RAVEArmSwinger: Sendable {
                 >= max(t.minReversals, 1)
             let phased = !t.requireOppositePhase
                 || (trackedCount == 2 && phase <= -t.antiPhaseThreshold)
+            waiting = trackedCount == 0 ? "no hands"
+                : !allFists ? "fists" : !pattern ? "pattern" : !rhythm ? "rhythm" : !phased ? "phase" : nil
             if allFists && pattern && rhythm && phased {
                 engaged = true
                 func join(_ track: inout Track) {
@@ -549,6 +589,25 @@ public struct RAVEArmSwinger: Sendable {
             left.leave()
             right.leave()
         }
+
+        var readout = RAVEArmSwingDiagnostics()
+        readout.waitingFor = engaged ? nil : waiting
+        readout.leftTracked = l != nil
+        readout.rightTracked = r != nil
+        readout.leftFist = l?.fist ?? false
+        readout.rightFist = r?.fist ?? false
+        readout.leftCurled = l?.curled ?? 0
+        readout.rightCurled = r?.curled ?? 0
+        readout.leftIndexExtension = l?.indexExtension ?? 0
+        readout.rightIndexExtension = r?.indexExtension ?? 0
+        readout.leftPattern = l?.pattern ?? false
+        readout.rightPattern = r?.pattern ?? false
+        readout.leftReversals = left.reversalCount(within: t.engageWindow, now: now)
+        readout.rightReversals = right.reversalCount(within: t.engageWindow, now: now)
+        readout.leftSpeed = l == nil ? 0 : simd_length(left.velocity)
+        readout.rightSpeed = r == nil ? 0 : simd_length(right.velocity)
+        readout.phaseAgreement = phase
+        diagnostics = readout
 
         // What holds the swing, over the swinging hands.
         var support: RAVEArmSwingSupport = .none

@@ -66,6 +66,46 @@ public extension RAVEHandSample {
     }
 }
 
+public extension RAVEThumbGestures.Input {
+    /// One frame of the gun hand read out of an ARKit anchor, as `RAVEThumbGestures`
+    /// takes it: the index and thumb extension over palm length (wrist to middle
+    /// knuckle, so it holds across hand sizes), the thumb tip against the middle
+    /// finger's thumb side (`RAVEThumbContact.measure`, the bone line shifted
+    /// `radialOffset` toward the index knuckle: ARKit joints sit on the bone's
+    /// centre line), and the thumb-to-index-tip gap. LambdaVision's measurement,
+    /// shared so every app reads the gestures the same way. `nil` without a
+    /// skeleton or with a degenerate palm.
+    ///
+    /// Nonisolated so a render thread can call it without hopping.
+    nonisolated init?(_ anchor: HandAnchor, radialOffset: Float = 0.008) {
+        guard let skeleton = anchor.handSkeleton else { return nil }
+        let originFromAnchor = anchor.originFromAnchorTransform
+        func joint(_ name: HandSkeleton.JointName) -> SIMD3<Float> {
+            let m = originFromAnchor * skeleton.joint(name).anchorFromJointTransform
+            return SIMD3(m.columns.3.x, m.columns.3.y, m.columns.3.z)
+        }
+        let wrist = joint(.wrist)
+        let middleKnuckle = joint(.middleFingerKnuckle)
+        let indexKnuckle = joint(.indexFingerKnuckle)
+        let indexTip = joint(.indexFingerTip)
+        let thumbTip = joint(.thumbTip)
+        let palm = simd_length(middleKnuckle - wrist)
+        guard palm > 1e-4 else { return nil }
+        let contact = RAVEThumbContact.measure(
+            thumbTip: thumbTip,
+            knuckle: middleKnuckle,
+            intermediateBase: joint(.middleFingerIntermediateBase),
+            intermediateTip: joint(.middleFingerIntermediateTip),
+            towardIndex: indexKnuckle,
+            radialOffset: radialOffset)
+        self.init(indexExt: simd_length(indexTip - indexKnuckle) / palm,
+                  thumbExt: simd_length(thumbTip - indexKnuckle) / palm,
+                  contact: contact.distance,
+                  along: contact.along,
+                  thumbToIndexTip: simd_distance(thumbTip, indexTip))
+    }
+}
+
 /// ARKit-backed hand sensing.
 @MainActor
 public final class RAVEARKitHandSensor: RAVEHandInputProvider {

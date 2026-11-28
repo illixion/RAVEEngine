@@ -95,6 +95,31 @@ struct RAVEArmSwingerTests {
         #expect(settled.allSatisfy { abs($0.vector.x) < 1e-5 && $0.vector.y > 0 })
     }
 
+    @Test("Diagnostics name the missing engage condition, and clear once engaged")
+    func diagnosticsSayWhatIsMissing() {
+        var swinger = RAVEArmSwinger()
+        _ = run(&swinger, seconds: 1, sample: jog(fist: false))
+        #expect(swinger.diagnostics.waitingFor == "fists")
+        #expect(!swinger.diagnostics.leftFist && !swinger.diagnostics.rightFist)
+        #expect(swinger.diagnostics.leftTracked && swinger.diagnostics.rightTracked)
+
+        var still = RAVEArmSwinger()
+        _ = run(&still, seconds: 1) { _ in
+            let (l, r) = jogWrists(t: 0, amplitude: 0, hertz: 0)
+            return (hand(at: l, fist: true), hand(at: r, fist: true))
+        }
+        #expect(still.diagnostics.waitingFor == "pattern")
+        #expect(still.diagnostics.leftFist && still.diagnostics.rightFist)
+
+        var jogging = RAVEArmSwinger()
+        _ = run(&jogging, seconds: 2, sample: jog())
+        #expect(jogging.diagnostics.waitingFor == nil)
+        #expect(jogging.diagnostics.phaseAgreement < -0.5)
+        #expect(jogging.diagnostics.leftReversals > 0)
+        jogging.reset()
+        #expect(jogging.diagnostics == RAVEArmSwingDiagnostics())
+    }
+
     @Test("Fists held still do not walk")
     func stillFistsIdle() {
         var swinger = RAVEArmSwinger()

@@ -89,6 +89,10 @@ public struct RAVEArmSwingLocomotion: Sendable {
         return output
     }
 
+    /// What the swinger read on its last update and which engage condition it is
+    /// waiting for. Cleared while disabled or stood down.
+    public var diagnostics: RAVEArmSwingDiagnostics { swinger.diagnostics }
+
     /// The gun hand's partner was a fist on the last update. For diagnostics;
     /// `wantsHand(_:)` is the rule that uses it.
     public var partnerIsFist: Bool { partnerFist }
