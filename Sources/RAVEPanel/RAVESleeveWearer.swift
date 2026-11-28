@@ -121,7 +121,7 @@ public final class RAVESleeveWearer {
         // the system's own reading of the shaking joint.
         let anchorFrame = steadier.isOffAnchor ? nil : joint.map { $0 * tuning.anchorTurn }
         let events = host.update(arm: used, head: head, fingertip: fingertip, now: now, showAllowed: showAllowed,
-                                 anchorFrame: anchorFrame)
+                                 anchorFrame: anchorFrame, motionArm: raw)
         isVisible = host.snapshot?.isVisible ?? false
         return events
     }

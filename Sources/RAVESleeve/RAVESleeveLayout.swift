@@ -81,15 +81,19 @@ public struct RAVESleeveTile: Codable, Sendable, Equatable, Identifiable {
     public var role: RAVESleeveRole
     /// Cells along the row.
     public var span: Int
+    /// For sliders, hold this long before dragging relative to the current value.
+    /// The preview is committed on release.
+    public var sliderHoldSeconds: TimeInterval?
 
     public init(_ id: String, _ control: RAVESleeveControl, label: String? = nil, icon: String? = nil,
-                role: RAVESleeveRole = .normal, span: Int = 1) {
+                role: RAVESleeveRole = .normal, span: Int = 1, sliderHoldSeconds: TimeInterval? = nil) {
         self.id = id
         self.control = control
         self.label = label
         self.icon = icon
         self.role = role
         self.span = max(1, span)
+        self.sliderHoldSeconds = sliderHoldSeconds
     }
 }
 

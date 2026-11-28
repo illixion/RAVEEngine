@@ -55,6 +55,7 @@ public final class RAVESleeveTileModel {
     public fileprivate(set) var display: RAVESleeveTileDisplay
     @ObservationIgnored fileprivate var began: (String) -> Void = { _ in }
     @ObservationIgnored fileprivate var ended: (String) -> Void = { _ in }
+    @ObservationIgnored fileprivate var cancelled: (String) -> Void = { _ in }
     @ObservationIgnored fileprivate var slid: (String, Float) -> Void = { _, _ in }
 
     fileprivate init(_ display: RAVESleeveTileDisplay) { self.display = display }
@@ -62,6 +63,7 @@ public final class RAVESleeveTileModel {
     /// A pinch or click landed on the tile.
     public func pressBegan() { began(display.tile.id) }
     public func pressEnded() { ended(display.tile.id) }
+    public func pressCancelled() { cancelled(display.tile.id) }
     /// A slider dragged to `fraction` (0…1).
     public func slide(to fraction: Float) { slid(display.tile.id, fraction) }
 }
@@ -144,6 +146,7 @@ public final class RAVESleevePanels {
 
     public var onPressBegan: ((String) -> Void)?
     public var onPressEnded: ((String) -> Void)?
+    public var onPressCancelled: ((String) -> Void)?
     public var onSlide: ((String, Float) -> Void)?
     public var onRadialPress: (([Int]) -> Void)?
     public var onRadialRelease: (() -> Void)?
@@ -272,6 +275,10 @@ public final class RAVESleevePanels {
         let model = RAVESleeveTileModel(display)
         model.began = { [weak self] in self?.onPressBegan?($0) }
         model.ended = { [weak self] in self?.onPressEnded?($0) }
+        model.cancelled = { [weak self] id in
+            guard let self else { return }
+            (onPressCancelled ?? onPressEnded)?(id)
+        }
         model.slid = { [weak self] in self?.onSlide?($0, $1) }
         let holder = Entity()
         holder.name = "RAVESleeveTile.\(id)"
@@ -319,6 +326,9 @@ public final class RAVESleeveHost {
         panels.onPressEnded = { [weak self] in
             self?.sleeve.pressEnded($0, now: CACurrentMediaTime(), source: .indirect)
         }
+        panels.onPressCancelled = { [weak self] in
+            self?.sleeve.pressEnded($0, now: CACurrentMediaTime(), source: .indirect, cancelled: true)
+        }
         panels.onSlide = { [weak self] id, fraction in
             guard let self, sleeve.isPressed(id, by: .indirect) else { return }
             sleeve.setValue(id, fraction: fraction)
@@ -344,9 +354,9 @@ public final class RAVESleeveHost {
     @discardableResult
     public func update(arm: RAVESleeveArm?, head: SIMD3<Float>, fingertip: SIMD3<Float>?,
                        now: TimeInterval = CACurrentMediaTime(), showAllowed: Bool = true,
-                       anchorFrame: simd_float4x4? = nil) -> [RAVESleeveEvent] {
+                       anchorFrame: simd_float4x4? = nil, motionArm: RAVESleeveArm? = nil) -> [RAVESleeveEvent] {
         if let arm { panels.anchor(to: anchorFrame == nil ? nil : arm.side) }
-        let frame = sleeve.update(arm: arm, head: head, now: now, showAllowed: showAllowed)
+        let frame = sleeve.update(arm: arm, head: head, now: now, showAllowed: showAllowed, motionArm: motionArm)
         sleeve.touch(fingertip: fingertip, now: now)
         panels.apply(frame, anchorFrame: anchorFrame)
         snapshot = frame
@@ -417,9 +427,9 @@ public struct RAVESleeveTileView: View {
         .hoverEffect(isEnabled: d.tile.control.isInteractive && !d.state.disabled)
         .gesture(press(d, width: width), isEnabled: d.tile.control.isInteractive && !d.state.disabled)
         .onChange(of: isDragging) { _, active in
-            if !active { endDrag() }
+            if !active { endDrag(cancelled: true) }
         }
-        .onDisappear { endDrag() }
+        .onDisappear { endDrag(cancelled: true) }
         .accessibilityLabel(d.state.text ?? d.tile.label ?? d.tile.id)
     }
 
@@ -436,10 +446,10 @@ public struct RAVESleeveTileView: View {
             .onEnded { _ in endDrag() }
     }
 
-    private func endDrag() {
+    private func endDrag(cancelled: Bool = false) {
         guard beganDrag else { return }
         beganDrag = false
-        model.pressEnded()
+        if cancelled { model.pressCancelled() } else { model.pressEnded() }
     }
 
     @ViewBuilder

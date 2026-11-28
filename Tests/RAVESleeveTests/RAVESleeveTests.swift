@@ -391,6 +391,76 @@ private func over(_ snapshot: RAVESleeveSnapshot, _ id: String, x: Float = 0, he
     }
 }
 
+@Suite struct RAVESleeveGuardedInputTests {
+    private let progress = RAVESleevePresets.MediaTile.progress
+
+    private func makeSleeve() -> RAVESleeve {
+        var tuning = RAVESleeve.Tuning()
+        tuning.maxInputSpeed = 0.45
+        let page = RAVESleevePresets.mediaRemote(seekHoldSeconds: 0.4)
+        var sleeve = RAVESleeve(layout: RAVESleeveLayout(outer: [page]), tuning: tuning)
+        sleeve.states[progress] = RAVESleeveTileState(fraction: 0.25)
+        return sleeve
+    }
+
+    @Test func onlyMovementAfterTheHoldPreviewsAndReleaseCommitsOnce() {
+        var sleeve = makeSleeve()
+        let arm = makeArm()
+        run(&sleeve, arm: arm, from: 0, seconds: 0.4)
+        sleeve.pressBegan(progress, now: 0.42)
+        sleeve.setValue(progress, fraction: 0.95)
+        sleeve.pressEnded(progress, now: 0.5)
+        #expect(sleeve.takeEvents().isEmpty)
+
+        sleeve.pressBegan(progress, now: 0.65)
+        sleeve.setValue(progress, fraction: 0.75)
+        run(&sleeve, arm: arm, from: 0.42, seconds: 0.7)
+        #expect(sleeve.sliderPreview(progress) == nil)
+        sleeve.setValue(progress, fraction: 0.875)
+        #expect(sleeve.sliderPreview(progress) == 0.375)
+        #expect(sleeve.takeEvents().isEmpty)
+        sleeve.pressEnded(progress, now: 1.15)
+        sleeve.pressEnded(progress, now: 1.16)
+        #expect(sleeve.takeEvents().map(\.kind) == [.value(0.375)])
+    }
+
+    @Test func fastRawMotionCancelsAQueuedSeekAndBlocksNewPressesUntilStill() {
+        var sleeve = makeSleeve()
+        let arm = makeArm()
+        run(&sleeve, arm: arm, from: 0, seconds: 0.4)
+        sleeve.pressBegan(progress, now: 0.42)
+        sleeve.setValue(progress, fraction: 0.25)
+        run(&sleeve, arm: arm, from: 0.42, seconds: 0.42)
+        sleeve.setValue(progress, fraction: 0.75)
+        sleeve.pressEnded(progress, now: 0.85)
+
+        // Twist the raw panel without moving its wrist or the filtered arm.
+        let turning = makeArm(back: [0, 0.8, 0.6])
+        let shown = sleeve.update(arm: arm, head: above, now: 0.86, motionArm: turning)
+        #expect(shown.isVisible)
+        let play = RAVESleevePresets.MediaTile.playPause
+        sleeve.tap(play, now: 0.87)
+        #expect(sleeve.takeEvents().isEmpty)
+        run(&sleeve, arm: turning, from: 0.87, seconds: 0.2)
+        sleeve.tap(play, now: 1.09)
+        #expect(sleeve.takeEvents().map(\.kind) == [.toggled(true)])
+    }
+
+    @Test func aTouchDragPreviewsButLosingTheFingerCancelsIt() {
+        var sleeve = makeSleeve()
+        let arm = makeArm()
+        let shown = run(&sleeve, arm: arm, from: 0, seconds: 0.4)
+        sleeve.touch(fingertip: over(shown, progress, height: 0.02), now: 0.42)
+        sleeve.touch(fingertip: over(shown, progress, height: 0), now: 0.43)
+        run(&sleeve, arm: arm, from: 0.43, seconds: 0.42) { over($0, progress, height: 0) }
+        sleeve.touch(fingertip: over(shown, progress, x: 0.03, height: 0), now: 0.86)
+        #expect(sleeve.sliderPreview(progress) != nil)
+        run(&sleeve, arm: arm, from: 0.87, seconds: 0.17) { _ in nil }
+        #expect(sleeve.sliderPreview(progress) == nil)
+        #expect(sleeve.takeEvents().isEmpty)
+    }
+}
+
 @Suite struct RAVESleeveTouchTests {
     /// A fingertip that comes down over `id` from 3 cm to the skin and back up.
     private func poke(_ sleeve: inout RAVESleeve, _ id: String, from start: TimeInterval, x: Float = 0) {

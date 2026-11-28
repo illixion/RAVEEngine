@@ -141,6 +141,11 @@ public struct RAVESleeve: Sendable {
         public var flash: TimeInterval = 0.25
         /// A hold's charge survives a lapse this long.
         public var holdGrace: TimeInterval = 0.15
+        /// Maximum panel speed in metres per second while accepting input.
+        /// Nil leaves motion gating off.
+        public var maxInputSpeed: Float?
+        /// Time the arm must stay below that speed after moving or regaining tracking.
+        public var inputSettleTime: TimeInterval = 0.18
 
         /// How far off the tiles a radial menu floats.
         public var radialLift: Float = 0.03
@@ -174,8 +179,20 @@ public struct RAVESleeve: Sendable {
     private var lastHead = SIMD3<Float>(0, 0, 0)
     private var lastUpdate: TimeInterval?
     private var inputAllowed = true
+    private var motionSample: (frame: RAVESleeveFrame, time: TimeInterval)?
+    private var inputBlockedUntil: TimeInterval = 0
+
+    private struct SliderDrag {
+        let started: TimeInterval
+        let delay: TimeInterval
+        var location: Float?
+        var origin: Float?
+        var base: Float?
+        var preview: Float?
+    }
 
     private var presses: [String: RAVESleeveInputSource] = [:]
+    private var sliderDrags: [String: SliderDrag] = [:]
     private var holds: [String: RAVEGestureGate] = [:]
     private var holdProgress: [String: Float] = [:]
     private var releasedAt: [String: TimeInterval] = [:]
@@ -228,10 +245,13 @@ public struct RAVESleeve: Sendable {
         opacity = [.outer: 0, .inner: 0]
         placed.removeAll(keepingCapacity: true)
         lastUpdate = nil
+        motionSample = nil
+        inputBlockedUntil = 0
     }
 
     private mutating func cancelInput() {
         presses.removeAll(keepingCapacity: true)
+        sliderDrags.removeAll(keepingCapacity: true)
         holds.removeAll(keepingCapacity: true)
         holdProgress.removeAll(keepingCapacity: true)
         releasedAt.removeAll(keepingCapacity: true)
@@ -335,12 +355,16 @@ public struct RAVESleeve: Sendable {
     /// `arm` is nil while the hand is untracked; `head` is the eye point.
     @discardableResult
     public mutating func update(arm: RAVESleeveArm?, head: SIMD3<Float>, now: TimeInterval,
-                                showAllowed: Bool = true) -> RAVESleeveSnapshot {
+                                showAllowed: Bool = true, motionArm: RAVESleeveArm? = nil) -> RAVESleeveSnapshot {
         let dt = lastUpdate.map { max(0, min(0.1, now - $0)) } ?? 0
         lastUpdate = now
         lastHead = head
-        if inputAllowed && !showAllowed { cancelInput() }
-        inputAllowed = showAllowed
+        let settled = inputIsSettled(arm: motionArm ?? arm, now: now)
+        if !showAllowed || !settled {
+            if inputAllowed { cancelInput() }
+            if !settled { events.removeAll(keepingCapacity: true) }
+        }
+        inputAllowed = showAllowed && settled
         let frame = follower.update(arm: arm, now: now)
 
         for face in RAVESleeveFace.allCases {
@@ -363,10 +387,16 @@ public struct RAVESleeve: Sendable {
 
         for id in presses.keys where !canKeepPress(id) {
             presses[id] = nil
+            sliderDrags[id] = nil
             holds[id] = nil
             holdProgress[id] = nil
         }
         advanceHolds(now: now)
+        for (id, var drag) in sliderDrags where drag.base == nil && now - drag.started >= drag.delay {
+            drag.base = states[id]?.fraction ?? 0
+            drag.origin = drag.location
+            sliderDrags[id] = drag
+        }
 
         placed.removeAll(keepingCapacity: true)
         if let frame {
@@ -380,7 +410,8 @@ public struct RAVESleeve: Sendable {
                 guard let o = opacity[face], o > 0, let page = currentPage(face) else { continue }
                 for item in Self.place(page: page, face: face, frame: frame, metrics: metrics,
                                        reading: layout.reading) {
-                    let state = states[item.tile.id] ?? RAVESleeveTileState()
+                    var state = states[item.tile.id] ?? RAVESleeveTileState()
+                    state.fraction = sliderDrags[item.tile.id]?.preview ?? state.fraction
                     guard !state.hidden else { continue }
                     let id = item.tile.id
                     let flash = firedAt[id].map { Float(max(0, min(1, 1 - (now - $0) / max(tuning.flash, 1e-3)))) } ?? 0
@@ -402,6 +433,35 @@ public struct RAVESleeve: Sendable {
             frame: frame, isTracked: follower.isTracked, outerOpacity: opacity[.outer] ?? 0,
             innerOpacity: opacity[.inner] ?? 0, tiles: placed, radial: radial?.view(now: now),
             docks: placedDocks(frame: frame, head: head))
+    }
+
+    private mutating func inputIsSettled(arm: RAVESleeveArm?, now: TimeInterval) -> Bool {
+        guard let limit = tuning.maxInputSpeed else { return true }
+        guard let frame = arm.flatMap(RAVESleeveFrame.init(arm:)) else {
+            motionSample = nil
+            return false
+        }
+        let previous = motionSample
+        motionSample = (frame, now)
+        guard let previous, frame.side == previous.frame.side, now - previous.time <= 0.1 else {
+            inputBlockedUntil = now + tuning.inputSettleTime
+            return false
+        }
+        let elapsed = now - previous.time
+        if elapsed > 0 {
+            // Sample both ends and both faces so rotation in place also counts.
+            for distance in [Float(0), frame.length] {
+                for angle in [Float(0), .pi] {
+                    let point = frame.point(distance: distance, angle: angle, radius: metrics.radius)
+                    let old = previous.frame.point(distance: distance, angle: angle, radius: metrics.radius)
+                    if simd_distance(point, old) > limit * Float(elapsed) {
+                        inputBlockedUntil = now + tuning.inputSettleTime
+                        return false
+                    }
+                }
+            }
+        }
+        return now >= inputBlockedUntil
     }
 
     private func placedDocks(frame: RAVESleeveFrame?, head: SIMD3<Float>) -> [RAVESleevePlacedDock] {
@@ -432,6 +492,9 @@ public struct RAVESleeve: Sendable {
     private func canKeepPress(_ id: String) -> Bool {
         guard let (face, tile) = tile(id), isInteractive(tile),
               currentPage(face)?.rows.contains(where: { $0.contains(tile) }) == true else { return false }
+        if (tile.sliderHoldSeconds ?? 0) > 0 {
+            return follower.isTracked && (opacity[face] ?? 0) > 0.5
+        }
         // Cancel on the way out. Programmatic presses can start during fade-in.
         return (opacity[face] ?? 0) > 0.5 || !placed.contains { $0.tile.id == id && $0.opacity > 0.5 }
     }
@@ -484,17 +547,28 @@ public struct RAVESleeve: Sendable {
             presses[id] = nil
             hovering = nil
             emit(.radialOpened(target))
-        case .slider, .label, .gauge, .custom:
+        case .slider:
+            if source != .remote, let delay = tile.sliderHoldSeconds, delay > 0 {
+                sliderDrags[id] = SliderDrag(started: now, delay: delay)
+            }
+        case .label, .gauge, .custom:
             break
         }
     }
 
     /// Ends a press owned by this source. An omitted source ends any press.
-    public mutating func pressEnded(_ id: String, now: TimeInterval, source: RAVESleeveInputSource? = nil) {
+    public mutating func pressEnded(_ id: String, now: TimeInterval, source: RAVESleeveInputSource? = nil,
+                                   cancelled: Bool = false) {
         guard let owner = presses[id], source == nil || source == owner else { return }
         presses[id] = nil
         releasedAt[id] = now
+        if let drag = sliderDrags.removeValue(forKey: id), !cancelled, canKeepPress(id),
+           let preview = drag.preview, let (_, tile) = tile(id), case let .slider(action) = tile.control {
+            events.append(RAVESleeveEvent(tile: id, action: action, kind: .value(preview), source: owner))
+        }
     }
+
+    public func sliderPreview(_ id: String) -> Float? { sliderDrags[id]?.preview }
 
     public func isPressed(_ id: String, by source: RAVESleeveInputSource) -> Bool {
         presses[id] == source
@@ -510,7 +584,19 @@ public struct RAVESleeve: Sendable {
     /// Move a slider to `fraction` (0…1).
     public mutating func setValue(_ id: String, fraction: Float, source: RAVESleeveInputSource = .indirect) {
         guard let (_, tile) = tile(id), case let .slider(action) = tile.control,
-              isInteractive(tile), presses[id].map({ $0 == source }) ?? true else { return }
+              isInteractive(tile), presses[id].map({ $0 == source }) ?? true, fraction.isFinite else { return }
+        if source != .remote, let delay = tile.sliderHoldSeconds, delay > 0 {
+            guard var drag = sliderDrags[id] else { return }
+            drag.location = fraction
+            if let base = drag.base {
+                let origin = drag.origin ?? fraction
+                drag.origin = origin
+                let preview = max(0, min(1, base + (fraction - origin)))
+                if drag.preview != nil || preview != base { drag.preview = preview }
+            }
+            sliderDrags[id] = drag
+            return
+        }
         events.append(RAVESleeveEvent(tile: id, action: action, kind: .value(max(0, min(1, fraction))),
                                       source: source))
     }
@@ -576,13 +662,14 @@ public struct RAVESleeve: Sendable {
         // rises or slides off it.
         if let (id, _) = presses.first(where: { $0.value == .touch }) {
             guard let item = placed.first(where: { $0.tile.id == id }) else {
-                pressEnded(id, now: now, source: .touch)
+                pressEnded(id, now: now, source: .touch, cancelled: true)
                 return
             }
             let p = item.transform.inverse * SIMD4(tip, 1)
             let half = item.size / 2 + tuning.slop
             if p.z > tuning.releaseHeight || p.z <= -tuning.maxDepth || abs(p.x) > half.x || abs(p.y) > half.y {
-                pressEnded(id, now: now, source: .touch)
+                let lifted = p.z > tuning.releaseHeight && abs(p.x) <= half.x && abs(p.y) <= half.y
+                pressEnded(id, now: now, source: .touch, cancelled: !lifted)
             } else {
                 if case .slider = item.tile.control {
                     setValue(id, fraction: p.x / item.size.x + 0.5, source: .touch)
@@ -652,7 +739,7 @@ public struct RAVESleeve: Sendable {
     private mutating func liftTouch(now: TimeInterval) {
         hovering = nil
         hoverAmount = 0
-        for (id, press) in presses where press == .touch { pressEnded(id, now: now, source: .touch) }
+        for (id, press) in presses where press == .touch { pressEnded(id, now: now, source: .touch, cancelled: true) }
         if radialTouching {
             radialTouching = false
             radialRelease(now: now, source: .touch)

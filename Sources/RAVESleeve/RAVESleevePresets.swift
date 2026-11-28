@@ -48,8 +48,8 @@ public enum RAVESleevePresets {
     /// whose fraction the app keeps current too): for a player whose own
     /// controls have one, as Hypnos's do.
     public static func mediaRemote(id: String = "media", skipSeconds: Int = 10,
-                                   volume: Bool = false) -> RAVESleevePage {
-        var page = transport(id: id, skipSeconds: skipSeconds)
+                                   volume: Bool = false, seekHoldSeconds: TimeInterval? = nil) -> RAVESleevePage {
+        var page = transport(id: id, skipSeconds: skipSeconds, seekHoldSeconds: seekHoldSeconds)
         if volume {
             page.rows.append([RAVESleeveTile(MediaTile.volume, .slider(RAVESleeveAction(MediaAction.volume)),
                                              label: RAVESleeveStrings.volume, span: 4)])
@@ -57,10 +57,11 @@ public enum RAVESleevePresets {
         return page
     }
 
-    private static func transport(id: String, skipSeconds: Int) -> RAVESleevePage {
+    private static func transport(id: String, skipSeconds: Int, seekHoldSeconds: TimeInterval?) -> RAVESleevePage {
         RAVESleevePage(id, title: RAVESleeveStrings.nowPlaying, rows: [
             [RAVESleeveTile(MediaTile.title, .label, span: 4)],
-            [RAVESleeveTile(MediaTile.progress, .slider(RAVESleeveAction(MediaAction.seek)), span: 4)],
+            [RAVESleeveTile(MediaTile.progress, .slider(RAVESleeveAction(MediaAction.seek)),
+                            span: 4, sliderHoldSeconds: seekHoldSeconds)],
             [
                 RAVESleeveTile(MediaTile.back, .button(RAVESleeveAction(MediaAction.skip, argument: "-\(skipSeconds)")),
                                label: RAVESleeveStrings.back(seconds: skipSeconds), icon: "gobackward.\(skipSeconds)"),
