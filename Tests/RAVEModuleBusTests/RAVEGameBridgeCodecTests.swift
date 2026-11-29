@@ -48,7 +48,7 @@ final class RAVEGameBridgeCodecTests: XCTestCase {
         let hack = catalog.actions[1]
         XCTAssertEqual(hack.risk, .world)
         XCTAssertEqual(hack.cost, 4)
-        XCTAssertEqual(hack.cooldown, 6)
+        // The fixture's "cooldown" keys stand for an older adapter: they decode and are ignored.
         XCTAssertEqual(hack.parameters, [RAVEGameActionParam(
             name: "arg", type: "string", choices: ["overheat", "short_circuit", "blind", "ping"],
             doc: "Which quickhack", required: false)])

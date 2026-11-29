@@ -197,24 +197,24 @@ public struct RAVEGameActionParam: Codable, Sendable, Equatable {
     }
 }
 
-/// Self-describing verb published by a game adapter.
+/// Self-describing verb published by a game adapter. There is deliberately no
+/// cooldown: any action may run again at once (spectacle over balance), and a
+/// `cooldown` key an adapter still sends is ignored.
 public struct RAVEGameActionSpec: Codable, Sendable, Equatable, Identifiable {
     public var id: String { name }
     public var name: String
     public var summary: String
     public var risk: RAVEGameRiskClass
     public var cost: Float?
-    public var cooldown: TimeInterval
     public var parameters: [RAVEGameActionParam]
 
     public init(name: String, summary: String, risk: RAVEGameRiskClass = .cosmetic,
-                cost: Float? = nil, cooldown: TimeInterval = 5,
+                cost: Float? = nil,
                 parameters: [RAVEGameActionParam] = []) {
         self.name = name
         self.summary = summary
         self.risk = risk
         self.cost = cost
-        self.cooldown = cooldown
         self.parameters = parameters
     }
 }

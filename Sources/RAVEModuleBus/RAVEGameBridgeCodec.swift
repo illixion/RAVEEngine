@@ -310,7 +310,6 @@ public enum RAVEGameBridgeCodec {
             summary: item["summary"] as? String ?? name,
             risk: (item["risk"] as? String).flatMap(RAVEGameRiskClass.init(rawValue:)) ?? .cosmetic,
             cost: number(item["cost"]).map(Float.init),
-            cooldown: number(item["cooldown"]) ?? 5,
             parameters: params)
     }
 
