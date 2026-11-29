@@ -11,6 +11,7 @@ private enum Wire {
     static let state = #"{"op":"state","gameId":"cyberpunk2077","place":"Watson","timeOfDay":"22:15","weather":"Rain","playerHealth":80.000000,"playerMaxHealth":100.000000,"playerResource":14.000000,"playerResourceName":"RAM","wantedLevel":1,"inCombat":false,"inVehicle":true,"inDialogue":false,"inMenu":false,"inCutscene":false,"playerOverrideActive":false,"objective":"Meet the fixer","lookingAt":{"id":"e1","kind":"screen","label":"Diner TV","distance":2.400000,"hostile":false,"details":{"floor":2,"powered":true}},"nearby":[{"id":"e2","kind":"npc","label":"Scavenger","distance":7.5,"hostile":true},{"kind":"no id, dropped"}]}"#
     static let dialogue = #"{"op":"event","kind":"dialogue","speaker":"Johnny","text":"Wake up, samurai.","summary":"Johnny: Wake up, samurai.","magnitude":1.000000,"tags":["engram_peer"]}"#
     static let explosion = #"{"op":"event","kind":"explosion","summary":"A car blew up","magnitude":1.400000,"tags":[]}"#
+    static let overheard = #"{"op":"event","kind":"overheard","speaker":"Vendor","text":"Nova, choom, preem chrome.","summary":"Vendor: Nova, choom, preem chrome.","magnitude":0.200000,"tags":["overhead"],"metadata":{"lineType":"overhead","duration":3.2}}"#
     static let actionResult = #"{"op":"action_result","requestId":"r-1","action":"flicker_lights","ok":true,"message":"flickered 3 lights"}"#
     static let goodbye = #"{"op":"goodbye"}"#
     static let relayHello = #"{"op":"relay_hello","relay":"RAVEGameBridge","protocol":1,"adapter":false}"#
@@ -88,6 +89,47 @@ final class RAVEGameBridgeCodecTests: XCTestCase {
         XCTAssertEqual(line.speaker, "Johnny")
         XCTAssertEqual(line.text, "Wake up, samurai.")
         XCTAssertEqual(line.tags, ["engram_peer"])
+    }
+
+    func testOverheardKindDecodesWithItsMetadataAndUnknownKindsAreCustom() {
+        guard case .event(let line)? = RAVEGameBridgeCodec.decode(Wire.overheard, now: 7) else {
+            return XCTFail("overheard")
+        }
+        XCTAssertEqual(line.kind, .overheard)
+        XCTAssertEqual(line.text, "Nova, choom, preem chrome.")
+        XCTAssertEqual(line.metadata["lineType"], "overhead")
+        XCTAssertEqual(line.metadata["duration"], "3.2", "a number written unquoted is kept as text")
+        guard case .event(let future)? = RAVEGameBridgeCodec.decode(
+            #"{"op":"event","kind":"some_future_kind","summary":"x"}"#, now: 0) else {
+            return XCTFail("future kind")
+        }
+        XCTAssertEqual(future.kind, .custom)
+    }
+
+    func testOverheardLinesGoOnTheirOwnFeedNeverTheEventFeed() {
+        var events: [RAVEGameEventKind] = []
+        var overheard: [String] = []
+        let a = bus.subscribe(RAVEGameFeeds.event) { events.append($0.value.kind) }
+        let b = bus.subscribe(RAVEGameFeeds.overheard) { overheard.append($0.value.text ?? "") }
+        defer { a.cancel(); b.cancel() }
+
+        XCTAssertEqual(RAVEGameBridgeCodec.ingest(Wire.hello, onto: bus, module: "direct")?.op, "hello")
+        XCTAssertEqual(RAVEGameBridgeCodec.ingest(Wire.overheard, onto: bus, module: "direct")?.op, "event")
+        XCTAssertEqual(RAVEGameBridgeCodec.ingest(Wire.dialogue, onto: bus, module: "direct")?.op, "event")
+        XCTAssertEqual(events, [.dialogue])
+        XCTAssertEqual(overheard, ["Nova, choom, preem chrome."])
+        XCTAssertEqual(bus.window(RAVEGameFeeds.event, last: 60).count, 1)
+        XCTAssertEqual(bus.window(RAVEGameFeeds.overheard, last: 60).count, 1)
+
+        // Kept 30 s: older chatter has nothing left to filter.
+        now += 31
+        XCTAssertEqual(RAVEGameBridgeCodec.ingest(Wire.overheard, onto: bus, module: "direct")?.op, "event")
+        XCTAssertEqual(bus.window(RAVEGameFeeds.overheard, last: 60).count, 1)
+
+        // The digest a model reads never quotes it.
+        let digest = RAVEGameDigest.text(bus: bus) ?? ""
+        XCTAssertTrue(digest.contains("Wake up, samurai."))
+        XCTAssertFalse(digest.contains("preem chrome"))
     }
 
     func testUnknownOpsAreSkippedNotMalformed() {

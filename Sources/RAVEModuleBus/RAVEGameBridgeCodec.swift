@@ -11,6 +11,8 @@
 //  PC → headset ops: `hello`, `goodbye`, `catalog`, `state`, `event`,
 //  `action_result`. Anything else that is valid JSON with an `op` (the relay's
 //  own `relay_hello`, an op from a newer adapter) is skipped, not an error.
+//  An event whose `kind` this side doesn't know decodes as `custom`; an
+//  `overheard` event is published on `RAVEGameFeeds.overheard`, not `event`.
 //  Headset → PC: `client_hello`, `refresh_state`, `action`, `presence`.
 //
 //  Decoding is lenient where adapters differ (`gameId` or `gameID`; numbers
@@ -181,6 +183,9 @@ public enum RAVEGameBridgeCodec {
             bus.publish(RAVEGameFeeds.catalog, catalog, from: module, force: true)
         case .state(let state):
             bus.publish(RAVEGameFeeds.state, state, from: module)
+        case .event(let event) where event.kind == .overheard:
+            // Filter-only speech: its own feed, so `event` readers never see it.
+            bus.publish(RAVEGameFeeds.overheard, event, from: module, force: true)
         case .event(let event):
             bus.publish(RAVEGameFeeds.event, event, from: module, force: true)
         case .actionResult(let result):

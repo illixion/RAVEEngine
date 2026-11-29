@@ -70,6 +70,12 @@ public enum RAVEGameEventKind: String, Codable, Sendable, Equatable, CaseIterabl
     case statusEffect
     case sceneChange
     case custom
+    /// Speech the player could hear that isn't meant for them (crowd chatter, radio, TV, a
+    /// bark far away): every subtitle line the game shows that isn't `dialogue`. Only for
+    /// telling game audio from the person's own voice in a microphone. The codec puts it on
+    /// `RAVEGameFeeds.overheard`, never on `event`, so no reader reacts to it, remembers it or
+    /// hands it to a model.
+    case overheard
 }
 
 /// One timestamped event reported by a game adapter.
@@ -281,6 +287,10 @@ public enum RAVEGameFeeds {
     public static let session = RAVEFeedKey<RAVEGameSession>("game.session", privacy: .open)
     public static let event = RAVEFeedKey<RAVEGameEvent>(
         "game.event", privacy: .personalText, retention: 180, retainedLimit: 200)
+    /// `.overheard` lines (crowd chatter, radio, TV, far barks), apart from `event` so they never
+    /// crowd its window, the digest or a memory. For a microphone filter only; kept 30 s.
+    public static let overheard = RAVEFeedKey<RAVEGameEvent>(
+        "game.overheard", privacy: .personalText, retention: 30, retainedLimit: 128)
     public static let state = RAVEFeedKey<RAVEGameState>(
         "game.state", privacy: .personalText, minInterval: 0.25)
     public static let catalog = RAVEFeedKey<RAVEGameActionCatalog>("game.catalog", privacy: .open)
@@ -354,7 +364,9 @@ public enum RAVEGameDigest {
             }
         }
 
-        let events = bus.window(RAVEGameFeeds.event, last: lastSeconds).map(\.value)
+        // Overheard speech is for a microphone filter, never a model: skipped even if a
+        // publisher put it on the event feed.
+        let events = bus.window(RAVEGameFeeds.event, last: lastSeconds).map(\.value).filter { $0.kind != .overheard }
         if !events.isEmpty {
             var seen = Set<String>()
             let recent = events.suffix(maxEvents).filter { ev in

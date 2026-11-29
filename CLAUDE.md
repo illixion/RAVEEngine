@@ -361,7 +361,10 @@ module can link it whether or not it lives in a shared space (a standalone app j
 - **Game vocabulary** (`RAVEGameVocabulary.swift`, added 2026-11-29 for RAVEGameBridge): `game.session`,
   `game.state`, `game.event`, `game.catalog` (risk-classed actions with optional `parameters`),
   `game.actionResult`, `game.presence` (character → game) and `game.transport`; actions `game.invoke`,
-  `game.refreshState`; `RAVEGameDigest.text`. **`RAVEGameBridgeCodec` is the one NDJSON codec** for the
+  `game.refreshState`; `RAVEGameDigest.text`. `game.overheard` (2026-11-29) carries `overheard` events
+  (every subtitle line not meant for the player: crowd chatter, radio, TV, far barks), kept 30 s, for a
+  microphone filter only: the codec routes that kind there instead of `game.event`, so no reader reacts to
+  it or hands it to a model, and the digest skips it even if it lands on `event`. **`RAVEGameBridgeCodec` is the one NDJSON codec** for the
   PC relay's lines: the character's direct TCP client and Longwave's PCVR relay (0x1C frames) both decode
   and publish through it, with `RAVEGameBridgeLineSplitter` for TCP streams. Unknown ops (`relay_hello`)
   are skipped, not errors. A transport that drops calls `publishDisconnected` **before** `retire`, since
