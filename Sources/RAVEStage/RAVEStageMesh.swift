@@ -108,6 +108,25 @@ public struct RAVEStageDraw: @unchecked Sendable {
     }
 }
 
+/// One model to draw this frame.
+public struct RAVEStageModel: @unchecked Sendable {
+    public var draws: [RAVEStageDraw]
+    /// Per draw, the buffer to read vertices from (`RAVEStageSkin.vertexBuffers`); nil uses each draw's own.
+    public var vertexBuffers: [MTLBuffer]?
+    /// The joint palette (`RAVEStageSkin.palette(slot:)`); nil for a model with no skinned parts.
+    public var palette: MTLBuffer?
+    /// The model's space into the world.
+    public var transform: simd_float4x4
+    /// A tracking area for the model's pixels (system hover, look-and-pinch); 0 for none.
+    public var trackingArea: UInt64
+
+    public init(draws: [RAVEStageDraw], vertexBuffers: [MTLBuffer]? = nil, palette: MTLBuffer?,
+                transform: simd_float4x4, trackingArea: UInt64 = 0) {
+        self.draws = draws; self.vertexBuffers = vertexBuffers; self.palette = palette
+        self.transform = transform; self.trackingArea = trackingArea
+    }
+}
+
 /// Per-draw uniforms; the layout matches `DrawUniforms` in the shader.
 public struct RAVEStageDrawUniforms {
     public var model: simd_float4x4
@@ -150,6 +169,7 @@ public final class RAVEStageMeshPipelines: @unchecked Sendable {
     public let trackingFormat: MTLPixelFormat
 
     public init(device: MTLDevice, colorFormat: MTLPixelFormat, depthFormat: MTLPixelFormat,
+                stencilFormat: MTLPixelFormat = .invalid,
                 trackingFormat: MTLPixelFormat = .invalid, label: String = "RAVEStage") throws {
         self.device = device
         self.trackingFormat = trackingFormat
@@ -163,6 +183,7 @@ public final class RAVEStageMeshPipelines: @unchecked Sendable {
         character.colorAttachments[0].pixelFormat = colorFormat
         if tracked { character.colorAttachments[1].pixelFormat = trackingFormat }
         character.depthAttachmentPixelFormat = depthFormat
+        if stencilFormat != .invalid { character.stencilAttachmentPixelFormat = stencilFormat }
         opaque = try device.makeRenderPipelineState(descriptor: character)
 
         let blended = character.copy() as! MTLRenderPipelineDescriptor

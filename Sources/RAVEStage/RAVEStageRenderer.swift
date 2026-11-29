@@ -80,25 +80,6 @@ public struct RAVEStageLayerBox: @unchecked Sendable {
     public init(layer: LayerRenderer) { self.layer = layer }
 }
 
-/// One model to draw this frame.
-public struct RAVEStageModel: @unchecked Sendable {
-    public var draws: [RAVEStageDraw]
-    /// Per draw, the buffer to read vertices from (`RAVEStageSkin.vertexBuffers`); nil uses each draw's own.
-    public var vertexBuffers: [MTLBuffer]?
-    /// The joint palette (`RAVEStageSkin.palette(slot:)`); nil for a model with no skinned parts.
-    public var palette: MTLBuffer?
-    /// The model's space into the world.
-    public var transform: simd_float4x4
-    /// A tracking area for the model's pixels (system hover, look-and-pinch); 0 for none.
-    public var trackingArea: UInt64
-
-    public init(draws: [RAVEStageDraw], vertexBuffers: [MTLBuffer]? = nil, palette: MTLBuffer?,
-                transform: simd_float4x4, trackingArea: UInt64 = 0) {
-        self.draws = draws; self.vertexBuffers = vertexBuffers; self.palette = palette
-        self.transform = transform; self.trackingArea = trackingArea
-    }
-}
-
 /// Everything the host draws in one frame.
 public struct RAVEStageScene: @unchecked Sendable {
     public var models: [RAVEStageModel] = []
