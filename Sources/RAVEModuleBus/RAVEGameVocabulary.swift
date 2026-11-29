@@ -17,7 +17,8 @@ public enum RAVEGameRiskClass: String, Codable, Sendable, Equatable, CaseIterabl
     case cosmetic
     /// Interactive gameplay changes within budgets: doors, barrels, quickhacks, props.
     case world
-    /// Quest/save-affecting actions: off by default and never autonomous.
+    /// Quest/save-affecting actions. Which classes a model is offered is the reader's
+    /// setting (the character offers every class by default).
     case story
 }
 
@@ -288,6 +289,10 @@ public enum RAVEGameFeeds {
     /// Character → game adapter live presence (stance, mouth, expression, subtitle).
     public static let presence = RAVEFeedKey<RAVEGamePresence>(
         "game.presence", privacy: .open, minInterval: 0.03)
+    /// A transport that carries the bridge into this process (Longwave's PCVR relay): attached
+    /// or not, with its counters. Rate-limited; attach and detach are forced through.
+    public static let transport = RAVEFeedKey<RAVEGameTransportStatus>(
+        "game.transport", privacy: .open, minInterval: 1)
 }
 
 public enum RAVEGameActionID {

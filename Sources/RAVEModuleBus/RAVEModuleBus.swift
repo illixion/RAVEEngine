@@ -184,6 +184,12 @@ public final class RAVEModuleBus {
         actions[action.id] = RegisteredAction(action: action, isAvailable: isAvailable, handler: handler)
     }
 
+    /// The module that registered `id`, whether or not it can run now; nil when none has.
+    /// A transport re-registers a shared verb (`game.invoke`) when another module took it.
+    public func registeredModule(for id: String) -> String? {
+        actions[id]?.action.module
+    }
+
     /// Actions that can run now, by id.
     public func availableActions(of module: String? = nil) -> [RAVEBusAction] {
         actions.values
