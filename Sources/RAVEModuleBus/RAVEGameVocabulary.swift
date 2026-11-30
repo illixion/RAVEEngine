@@ -128,6 +128,50 @@ public struct RAVEGameEntityRef: Codable, Sendable, Equatable, Identifiable {
     }
 }
 
+/// How a game adapter has posed the character's in-world body.
+public enum RAVEGamePosture: String, Codable, Sendable, Equatable, CaseIterable {
+    case stand
+    /// In a seat (a car's passenger seat).
+    case sit
+    /// On an edge with the legs hanging over it (a ledge, a railing, a parked car's roof).
+    case perch
+    /// Hovering: no ground under the spot, or close in front of the player's view.
+    case fly
+    /// Riding on a vehicle rather than in a seat (behind the rider on a bike, on a roof or hood).
+    case ride
+
+    /// Resting on something: a seat, an edge, a vehicle.
+    public var isSeated: Bool { self == .sit || self == .perch || self == .ride }
+}
+
+/// Where a game adapter put the character's in-world body and how it is posed, so a renderer
+/// elsewhere (the headset's rig, a stream feed) can pose to match. Sent in the state snapshot
+/// as `placement`; the Cyberpunk 2077 adapter names it `glitch`.
+public struct RAVEGamePlacement: Codable, Sendable, Equatable {
+    /// Adapter-defined: Cyberpunk's are `beside`, `perch`, `seat`, `pillion`, `roof`, `hood`,
+    /// `frontstage`, `fly` and `hidden`.
+    public var mode: String
+    public var posture: RAVEGamePosture
+    /// The kind of vehicle it rides ("car", "bike"); nil on foot.
+    public var vehicle: String?
+    /// The seat slot or surface: "seat_front_right", "pillion", "roof", "hood", "ledge", "car_roof".
+    public var seat: String?
+    /// Mid-teleport (the adapter is flickering it from one spot to the next).
+    public var teleporting: Bool
+
+    public init(mode: String, posture: RAVEGamePosture = .stand, vehicle: String? = nil,
+                seat: String? = nil, teleporting: Bool = false) {
+        self.mode = mode
+        self.posture = posture
+        self.vehicle = vehicle
+        self.seat = seat
+        self.teleporting = teleporting
+    }
+
+    /// Out of sight in the game (a scene, a menu, photo mode).
+    public var isHidden: Bool { mode == "hidden" }
+}
+
 /// Bounded snapshot of the player's current situation in the game world.
 public struct RAVEGameState: Codable, Sendable, Equatable {
     public var gameID: String
@@ -150,6 +194,8 @@ public struct RAVEGameState: Codable, Sendable, Equatable {
     public var lookingAt: RAVEGameEntityRef?
     public var nearby: [RAVEGameEntityRef]
     public var extra: [String: String]
+    /// Where the adapter placed the character's in-world body, when it draws one.
+    public var placement: RAVEGamePlacement?
 
     public init(gameID: String, place: String? = nil, timeOfDay: String? = nil,
                 weather: String? = nil, playerHealth: Float = 100, playerMaxHealth: Float = 100,
@@ -158,7 +204,7 @@ public struct RAVEGameState: Codable, Sendable, Equatable {
                 inDialogue: Bool = false, inMenu: Bool = false, inCutscene: Bool = false,
                 playerOverrideActive: Bool = false, objective: String? = nil,
                 lookingAt: RAVEGameEntityRef? = nil, nearby: [RAVEGameEntityRef] = [],
-                extra: [String: String] = [:]) {
+                extra: [String: String] = [:], placement: RAVEGamePlacement? = nil) {
         self.gameID = gameID
         self.place = place
         self.timeOfDay = timeOfDay
@@ -178,6 +224,7 @@ public struct RAVEGameState: Codable, Sendable, Equatable {
         self.lookingAt = lookingAt
         self.nearby = nearby
         self.extra = extra
+        self.placement = placement
     }
 
     /// True when autonomous banter or actions should stay quiet so scenes/menus aren't stepped on.
@@ -352,6 +399,12 @@ public enum RAVEGameDigest {
             }
             if let obj = state.objective, !obj.isEmpty {
                 lines.append("Objective: \(obj)")
+            }
+            if let body = state.placement, !body.isHidden {
+                var spot = body.mode
+                if let seat = body.seat, !seat.isEmpty { spot += ", \(seat)" }
+                if let vehicle = body.vehicle, !vehicle.isEmpty { spot += " of the \(vehicle)" }
+                lines.append("Your body in the game: \(body.posture.rawValue) (\(spot))")
             }
             if let look = state.lookingAt {
                 lines.append("Looking at: \(look.label) [\(look.kind), id=\(look.id), \(String(format: "%.1fm", look.distance))\(look.hostile ? ", hostile" : "")]")

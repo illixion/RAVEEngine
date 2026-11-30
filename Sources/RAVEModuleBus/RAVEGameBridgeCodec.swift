@@ -350,7 +350,26 @@ public enum RAVEGameBridgeCodec {
             objective: raw["objective"] as? String,
             lookingAt: entity(raw["lookingAt"]),
             nearby: (raw["nearby"] as? [Any] ?? []).compactMap(entity),
-            extra: strings(raw["extra"]))
+            extra: strings(raw["extra"]),
+            placement: placement(raw["placement"] ?? raw["glitch"]))
+    }
+
+    /// The character's placement: `placement`, or `glitch` as the Cyberpunk adapter names it.
+    /// Nil without a mode; an unknown posture reads as standing; empty strings are nil.
+    private static func placement(_ value: Any?) -> RAVEGamePlacement? {
+        guard let dict = value as? [String: Any], let mode = dict["mode"] as? String, !mode.isEmpty else {
+            return nil
+        }
+        func text(_ key: String) -> String? {
+            guard let s = dict[key] as? String, !s.isEmpty else { return nil }
+            return s
+        }
+        return RAVEGamePlacement(
+            mode: mode,
+            posture: text("posture").flatMap(RAVEGamePosture.init(rawValue:)) ?? .stand,
+            vehicle: text("vehicle"),
+            seat: text("seat"),
+            teleporting: dict["teleporting"] as? Bool ?? false)
     }
 }
 

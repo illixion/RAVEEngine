@@ -9,6 +9,8 @@ private enum Wire {
     static let helloNoMode = #"{"op":"hello","gameId":"cyberpunk2077","title":"Cyberpunk 2077"}"#
     static let catalog = #"{"op":"catalog","gameId":"cyberpunk2077","actions":[{"name":"flicker_lights","summary":"Flicker and glitch nearby lights","risk":"cosmetic","cooldown":6},{"name":"quickhack_npc","summary":"Run a quickhack on a hostile NPC","risk":"world","cost":4,"cooldown":6,"parameters":[{"name":"arg","type":"string","choices":["overheat","short_circuit","blind","ping"],"doc":"Which quickhack","required":false}]},{"name":"set_lights","summary":"Shift nearby lights","risk":"cosmetic","cooldown":5,"parameters":[{"name":"arg","choices":["magenta","cyan","reset"]}]},{"summary":"nameless, dropped","risk":"world"}]}"#
     static let state = #"{"op":"state","gameId":"cyberpunk2077","place":"Watson","timeOfDay":"22:15","weather":"Rain","playerHealth":80.000000,"playerMaxHealth":100.000000,"playerResource":14.000000,"playerResourceName":"RAM","wantedLevel":1,"inCombat":false,"inVehicle":true,"inDialogue":false,"inMenu":false,"inCutscene":false,"playerOverrideActive":false,"objective":"Meet the fixer","lookingAt":{"id":"e1","kind":"screen","label":"Diner TV","distance":2.400000,"hostile":false,"details":{"floor":2,"powered":true}},"nearby":[{"id":"e2","kind":"npc","label":"Scavenger","distance":7.5,"hostile":true},{"kind":"no id, dropped"}]}"#
+    /// RAVESenses.reds adds the adapter's placement of Glitch as `glitch` (RAVEPresence.reds).
+    static let stateSeated = #"{"op":"state","gameId":"cyberpunk2077","playerHealth":100,"inVehicle":true,"nearby":[],"glitch":{"mode":"seat","posture":"sit","vehicle":"car","seat":"seat_front_right","teleporting":false}}"#
     static let dialogue = #"{"op":"event","kind":"dialogue","speaker":"Johnny","text":"Wake up, samurai.","summary":"Johnny: Wake up, samurai.","magnitude":1.000000,"tags":["engram_peer"]}"#
     static let explosion = #"{"op":"event","kind":"explosion","summary":"A car blew up","magnitude":1.400000,"tags":[]}"#
     static let overheard = #"{"op":"event","kind":"overheard","speaker":"Vendor","text":"Nova, choom, preem chrome.","summary":"Vendor: Nova, choom, preem chrome.","magnitude":0.200000,"tags":["overhead"],"metadata":{"lineType":"overhead","duration":3.2}}"#
@@ -74,6 +76,51 @@ final class RAVEGameBridgeCodecTests: XCTestCase {
         XCTAssertEqual(state.lookingAt?.details, ["floor": "2", "powered": "true"])
         XCTAssertEqual(state.nearby.map(\.id), ["e2"], "an entity without an id is dropped")
         XCTAssertTrue(state.nearby[0].hostile)
+    }
+
+    func testStateCarriesTheCharactersPlacement() throws {
+        guard case .state(let state)? = RAVEGameBridgeCodec.decode(Wire.stateSeated, now: 0) else {
+            return XCTFail("state")
+        }
+        let placement = try XCTUnwrap(state.placement)
+        XCTAssertEqual(placement, RAVEGamePlacement(mode: "seat", posture: .sit, vehicle: "car", seat: "seat_front_right"))
+        XCTAssertTrue(placement.posture.isSeated)
+        XCTAssertFalse(placement.isHidden)
+
+        guard case .state(let plain)? = RAVEGameBridgeCodec.decode(Wire.state, now: 0) else {
+            return XCTFail("state without a placement")
+        }
+        XCTAssertNil(plain.placement, "an adapter that draws no body sends none")
+    }
+
+    func testPlacementIsLenientAboutPostureAndEmptyFields() throws {
+        func decode(_ placement: String) -> RAVEGamePlacement? {
+            let line = #"{"op":"state","gameId":"g","nearby":[],"#.appending(placement).appending("}")
+            guard case .state(let state)? = RAVEGameBridgeCodec.decode(line, now: 0) else { return nil }
+            return state.placement
+        }
+        let walking = try XCTUnwrap(decode(#""placement":{"mode":"beside","posture":"stand","vehicle":"","seat":"","teleporting":true}"#))
+        XCTAssertEqual(walking.mode, "beside")
+        XCTAssertNil(walking.vehicle, "an empty vehicle is none")
+        XCTAssertNil(walking.seat)
+        XCTAssertTrue(walking.teleporting)
+        XCTAssertEqual(decode(#""glitch":{"mode":"roof","posture":"surf"}"#)?.posture, .stand,
+                       "a posture this side doesn't know reads as standing")
+        XCTAssertNil(decode(#""glitch":{"posture":"sit"}"#), "no mode, no placement")
+        XCTAssertNil(decode(#""glitch":"seat""#))
+        XCTAssertEqual(decode(#""glitch":{"mode":"hidden","posture":"stand"}"#)?.isHidden, true)
+        XCTAssertEqual(RAVEGamePosture.allCases.filter(\.isSeated), [.sit, .perch, .ride])
+    }
+
+    func testStateWithoutPlacementStillDecodesFromCodable() throws {
+        // A state encoded before the placement existed (a cached snapshot, an older peer).
+        let old = #"{"gameID":"g","playerHealth":100,"playerMaxHealth":100,"wantedLevel":0,"inCombat":false,"inVehicle":false,"inDialogue":false,"inMenu":false,"inCutscene":false,"playerOverrideActive":false,"nearby":[],"extra":{}}"#
+        let state = try JSONDecoder().decode(RAVEGameState.self, from: Data(old.utf8))
+        XCTAssertNil(state.placement)
+        var seated = state
+        seated.placement = RAVEGamePlacement(mode: "perch", posture: .perch, seat: "ledge")
+        let back = try JSONDecoder().decode(RAVEGameState.self, from: JSONEncoder().encode(seated))
+        XCTAssertEqual(back, seated)
     }
 
     func testEventWithoutTimestampIsStampedNow() {

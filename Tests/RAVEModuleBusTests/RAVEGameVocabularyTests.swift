@@ -62,6 +62,20 @@ final class RAVEGameVocabularyTests: XCTestCase {
         XCTAssertFalse(text!.contains("skip_quest"), "story-risk actions must be filtered out")
     }
 
+    func testDigestSaysWhereTheCharactersGameBodyIs() {
+        let bus = RAVEModuleBus()
+        bus.publish(RAVEGameFeeds.session, RAVEGameSession(gameID: "demo", title: "Neon City"), from: "bridge")
+        bus.publish(RAVEGameFeeds.state, RAVEGameState(
+            gameID: "demo", inVehicle: true,
+            placement: RAVEGamePlacement(mode: "seat", posture: .sit, vehicle: "car", seat: "seat_front_right")), from: "bridge")
+        let text = RAVEGameDigest.text(bus: bus) ?? ""
+        XCTAssertTrue(text.contains("Your body in the game: sit (seat, seat_front_right of the car)"), text)
+
+        bus.publish(RAVEGameFeeds.state, RAVEGameState(
+            gameID: "demo", placement: RAVEGamePlacement(mode: "hidden")), from: "bridge", force: true)
+        XCTAssertFalse((RAVEGameDigest.text(bus: bus) ?? "").contains("Your body"), "a hidden body isn't mentioned")
+    }
+
     func testDigestNilWhenDisconnected() {
         let bus = RAVEModuleBus()
         bus.publish(RAVEGameFeeds.session, RAVEGameSession(gameID: "demo", title: "Neon City", connected: false), from: "bridge")
