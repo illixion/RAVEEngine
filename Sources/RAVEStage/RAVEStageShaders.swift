@@ -74,7 +74,7 @@ public enum RAVEStageShaders {
         float floorY;
     };
     struct RoomUniforms { float4x4 model; uint stride; };
-    struct VOut { float4 position [[position]]; float3 worldPos; float3 normal; float2 uv; };
+    struct VOut { float4 position [[position]]; float3 worldPos; float3 normal; float2 uv; float4 vcolor; uint vmode [[flat]]; };
     struct DepthOut { float4 position [[position]]; };
 
     vertex VOut character_vertex(uint vid [[vertex_id]],
@@ -97,6 +97,11 @@ public enum RAVEStageShaders {
         o.worldPos = world.xyz;
         o.normal = normalize((draw.model * float4(n, 0)).xyz);
         o.uv = v.uv;
+        // Per-vertex colour (flag 64, unskinned parts only, which never read `weights`): rgba in
+        // `weights`, and in `joints.x` how it applies: 0 multiplies the texture, 1 keeps only the
+        // texture's alpha (a silhouette), 2 is flat colour with no texture.
+        o.vcolor = (draw.flags & 64u) != 0 ? v.weights : float4(1.0);
+        o.vmode = (draw.flags & 64u) != 0 ? uint(v.joints.x) : 0u;
         return o;
     }
 
@@ -231,8 +236,14 @@ public enum RAVEStageShaders {
                         texture2d<float> emissiveTex,
                         texturecube<float> currEnvCube, texturecube<float> prevEnvCube,
                         sampler s, sampler envS) {
-        float4 base = draw.tint;
-        if (draw.hasTexture) base *= tex.sample(s, in.uv);
+        float4 base = draw.tint * in.vcolor;
+        if (in.vmode == 2u) {
+            // flat colour
+        } else if (in.vmode == 1u) {
+            base.a *= draw.hasTexture ? tex.sample(s, in.uv).a : 1.0;
+        } else if (draw.hasTexture) {
+            base *= tex.sample(s, in.uv);
+        }
         if (draw.alphaCutoff > 0 && base.a < draw.alphaCutoff) discard_fragment();
 
         float3 emissive = draw.emissiveColor;

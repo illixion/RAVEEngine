@@ -82,6 +82,9 @@ public struct RAVEStageDraw: @unchecked Sendable {
     public let emitsGlow: Bool
     public let isUnlit: Bool
     public let isTransparent: Bool
+    /// An unskinned part whose vertices carry a colour: `weights` is rgba and `joints.x` the mode (0
+    /// multiplies the texture, 1 keeps only its alpha, 2 is flat colour). Set after `init`.
+    public var vertexColors = false
     public let cullMode: MTLCullMode
     /// True for a part skinned by the skeleton; false draws it with `rigid`.
     public let skinned: Bool
@@ -283,6 +286,7 @@ public final class RAVEStageMeshPipelines: @unchecked Sendable {
         if draw.emissiveTexture != nil { flags |= 1 << 3 }
         if draw.emitsGlow { flags |= 1 << 4 }
         if draw.isUnlit { flags |= 1 << 5 }
+        if draw.vertexColors { flags |= 1 << 6 }
         var uniforms = RAVEStageDrawUniforms(model: model, tint: draw.tint, emissiveColor: draw.emissiveColor,
                                              alphaCutoff: draw.alphaCutoff, roughness: draw.roughness,
                                              metallic: draw.metallic, emissiveIntensity: draw.emissiveIntensity,
