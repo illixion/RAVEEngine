@@ -212,6 +212,49 @@ struct RAVEQuestCalibrationTests {
         #expect(cal.sampleCount <= 40)                            // the old arc is gone, not diluted
     }
 
+    /// A slow shift below the moved-desk watchdog should not leave the ring
+    /// balancing equal parts old and new truth for a minute. The shorter
+    /// horizon lets a handful of newly agreeing pairs replace the old fit.
+    @Test("Recent evidence corrects a slow drift promptly")
+    func recentEvidenceCorrectsDrift() {
+        var cal = RAVEQuestCalibration()
+        let yaw: Float = 12 * .pi / 180
+        let oldTranslation = SIMD3<Float>(0.4, -0.1, -0.9)
+        let drift = SIMD3<Float>(0.08, 0.0, -0.02)
+        let off = SIMD3<Float>(0.02, -0.04, 0.05)
+
+        for i in 0..<40 {
+            for hand in RAVEHandChirality.allCases {
+                let q = arcPoint(i % 40, hand: hand)
+                let reference = groundTruthPlace(yaw: yaw, t: oldTranslation,
+                                                 offset: off, quest: q)
+                cal.addSample(hand, questPosition: q, questRotation: identityRotation,
+                              reference: reference, nowMs: UInt64(10_000 + i * 30))
+            }
+        }
+        let initialSolved = cal.maybeSolve(nowMs: 12_000)
+        #expect(initialSolved)
+
+        let driftAt: UInt64 = 10_000 + RAVEQuestCalibration.sampleMaxAgeMs + 1
+        for i in 0..<40 {
+            for hand in RAVEHandChirality.allCases {
+                let q = arcPoint(i % 40, hand: hand)
+                let reference = groundTruthPlace(yaw: yaw, t: oldTranslation + drift,
+                                                 offset: off, quest: q)
+                cal.addSample(hand, questPosition: q, questRotation: identityRotation,
+                              reference: reference, nowMs: driftAt + UInt64(i * 30))
+            }
+        }
+        let driftSolved = cal.maybeSolve(nowMs: driftAt + 40 * 30)
+        #expect(driftSolved)
+
+        let probe = SIMD3<Float>(0.1, 1.3, -0.6)
+        let want = groundTruthPlace(yaw: yaw, t: oldTranslation + drift,
+                                    offset: off, quest: probe)
+        let got = cal.apply(.left, position: probe, rotation: identityRotation).position
+        #expect(simd_distance(got, want) < 0.03)
+    }
+
     /// Wide wrist rotation during the sampling is the realistic case: the
     /// offset term no longer vanishes at the per-hand centroid when the
     /// controller spins. The original C++ solver's three alternating rounds

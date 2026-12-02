@@ -63,12 +63,14 @@ public struct RAVEQuestCalibration: Sendable {
     /// A new pair must be this far from its hand's previous kept one — a
     /// resting hand must not fill the ring with one point.
     public static let minSpacingMeters: Float = 0.03
-    /// New pairs between re-solves once calibrated.
-    public static let resolveEverySamples = 12
+    /// New pairs between re-solves once calibrated. The Quest's stage and hand
+    /// tracking can drift independently while a session runs, so recent evidence
+    /// should correct the fit promptly rather than waiting for a whole window.
+    public static let resolveEverySamples = 6
     /// Samples older than this are dropped at the next `maybeSolve`, so the
-    /// transform follows drift over roughly a minute rather than averaging the
-    /// session. Only enforced when the caller supplies timestamps (nowMs != 0).
-    public static let sampleMaxAgeMs: UInt64 = 60_000
+    /// Transform follows drift over roughly half a minute rather than averaging
+    /// the session. Only enforced when the caller supplies timestamps (nowMs != 0).
+    public static let sampleMaxAgeMs: UInt64 = 30_000
     /// Floor for a sample's weight: even a fully occluded pair keeps a vote,
     /// because starving the ring is worse than a noisy contribution the robust
     /// pass can still demote.
