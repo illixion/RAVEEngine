@@ -158,14 +158,18 @@ public struct RAVEGamePlacement: Codable, Sendable, Equatable {
     public var seat: String?
     /// Mid-teleport (the adapter is flickering it from one spot to the next).
     public var teleporting: Bool
+    /// Whether the adapter's own drawing is attached and ready. nil means the protocol
+    /// does not report readiness, so older peers keep the capability's existing behavior.
+    public var drawingReady: Bool?
 
     public init(mode: String, posture: RAVEGamePosture = .stand, vehicle: String? = nil,
-                seat: String? = nil, teleporting: Bool = false) {
+                seat: String? = nil, teleporting: Bool = false, drawingReady: Bool? = nil) {
         self.mode = mode
         self.posture = posture
         self.vehicle = vehicle
         self.seat = seat
         self.teleporting = teleporting
+        self.drawingReady = drawingReady
     }
 
     /// Out of sight in the game (a scene, a menu, photo mode).

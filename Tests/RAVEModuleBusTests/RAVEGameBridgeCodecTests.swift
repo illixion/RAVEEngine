@@ -104,6 +104,11 @@ final class RAVEGameBridgeCodecTests: XCTestCase {
         XCTAssertNil(walking.vehicle, "an empty vehicle is none")
         XCTAssertNil(walking.seat)
         XCTAssertTrue(walking.teleporting)
+        XCTAssertNil(walking.drawingReady)
+        let reported = try XCTUnwrap(decode(#""glitch":{"mode":"beside","posture":"stand","ready":false}"#))
+        XCTAssertEqual(reported.drawingReady, false)
+        let ready = try XCTUnwrap(decode(#""glitch":{"mode":"beside","posture":"stand","ready":true}"#))
+        XCTAssertEqual(ready.drawingReady, true)
         XCTAssertEqual(decode(#""glitch":{"mode":"roof","posture":"surf"}"#)?.posture, .stand,
                        "a posture this side doesn't know reads as standing")
         XCTAssertNil(decode(#""glitch":{"posture":"sit"}"#), "no mode, no placement")

@@ -369,7 +369,8 @@ public enum RAVEGameBridgeCodec {
             posture: text("posture").flatMap(RAVEGamePosture.init(rawValue:)) ?? .stand,
             vehicle: text("vehicle"),
             seat: text("seat"),
-            teleporting: dict["teleporting"] as? Bool ?? false)
+            teleporting: dict["teleporting"] as? Bool ?? false,
+            drawingReady: dict["ready"] as? Bool)
     }
 }
 
